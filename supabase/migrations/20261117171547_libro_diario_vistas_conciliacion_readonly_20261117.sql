@@ -1,0 +1,1 @@
+﻿-- Compatibility marker only. Original migration is already recorded in production. Do not replay private data or schema operations.
