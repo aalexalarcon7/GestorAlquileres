@@ -105,7 +105,7 @@
   function renderScaffold(){
     view.innerHTML=`
       <div class="ld-head"><div><span class="ld-eyebrow">Área financiera privada · Solo jefe</span><h1>Libro Diario</h1><div class="ld-muted">Libros y balances por negocio. Independiente de alquileres.</div></div>
-      <div class="ld-controls"><button class="ld-btn" type="button" id="ldNewAccount">＋ Cuenta</button><button class="ld-btn ld-primary" type="button" id="ldNewMove">＋ Nuevo movimiento</button></div></div>
+      <div class="ld-controls"><button class="ld-btn" type="button" id="ldManageAccounts">⚙ Administrar cuentas</button><button class="ld-btn" type="button" id="ldNewAccount">＋ Cuenta</button><button class="ld-btn ld-primary" type="button" id="ldNewMove">＋ Nuevo movimiento</button></div></div>
       <div class="ld-period"><div class="ld-field"><label for="ldPeriod">Período</label><select id="ldPeriod"><option value="mensual">Mensual</option><option value="bimestral" selected>Bimestral</option><option value="trimestral">Trimestral</option><option value="anual">Anual</option><option value="personalizado">Personalizado</option></select></div>
       <div class="ld-field"><label for="ldMonth">Mes de referencia</label><input id="ldMonth" type="month" value="${initialMonth}"></div>
       <div id="ldCustom" class="ld-custom"><div class="ld-field"><label for="ldFrom">Desde</label><input id="ldFrom" type="date" value="${today}"></div><div class="ld-field"><label for="ldTo">Hasta</label><input id="ldTo" type="date" value="${today}"></div></div>
@@ -116,6 +116,7 @@
       <section class="ld-card ld6-consolidated"><div class="ld-card-title"><div><h2>Balance total consolidado</h2><div class="ld-muted">GARUPA + JARDÍN + otras cuentas · al cierre del período seleccionado</div></div></div><div id="ld6Total" aria-live="polite">Cargando…</div></section>
       <details class="ld-card ld6-archive"><summary>Archivo histórico, gráficos y balances del Excel</summary><div class="ld-duo ld6-archive-anchor" hidden></div><div class="ld-card-title"><div><h2>Consultar hojas originales</h2><div class="ld-muted">Referencia histórica; no se suma nuevamente a los saldos.</div></div><button type="button" class="ld-btn" id="ldImportInfo">Importar histórico</button></div></details>
       <div id="ldModalRoot"></div>`;
+    byId('ldManageAccounts').addEventListener('click',openAccountManager);
     byId('ldNewAccount').addEventListener('click',()=>openAccountForm());
     byId('ldNewMove').addEventListener('click',()=>openMoveForm());
     byId('ldImportInfo').addEventListener('click',()=>alert('Consultá el archivo original en el histórico privado.'));
@@ -173,10 +174,11 @@
     const loadEpoch=permissionEpoch,uid=data.uid;
     data.loading=true;showError('');byId('ldDates').textContent=`${fmtDay(start)} — ${fmtDay(end)}`;
     try{
-      const {data:accounts,error}=await sb.from('libro_diario_cuentas').select('id,user_id,nombre,tipo,moneda,saldo_inicial,fecha_saldo_inicial,activa,negocio').order('nombre');
+      const {data:accounts,error}=await sb.from('libro_diario_cuentas').select('id,user_id,nombre,tipo,moneda,saldo_inicial,fecha_saldo_inicial,activa,visible,negocio').order('nombre');
       if(error)throw error;
       if(loadEpoch!==permissionEpoch||!access()||data.uid!==uid)return;
-      const [moves,history]=await Promise.all([fetchEveryMove(end),fetchHistory(start,end,uid).then(rows=>({rows,error:null})).catch(error=>({rows:[],error}))]);
+      const movesUntil=end>today?end:today;
+      const [moves,history]=await Promise.all([fetchEveryMove(movesUntil),fetchHistory(start,end,uid).then(rows=>({rows,error:null})).catch(error=>({rows:[],error}))]);
       if(loadEpoch!==permissionEpoch||!access()||data.uid!==uid||!byId('ld6Total'))return;
       const latest=getRange();if(latest.start!==start||latest.end!==end){setTimeout(refreshData,0);return;}
       data.accounts=accounts||[];data.moves=moves;data.history=history.rows;data.historyError=history.error;data.pages={GARUPA:1,JARDIN:1,OTROS:1};
@@ -202,13 +204,13 @@
     return total;
   }
   const cents=v=>Math.round(Number(v||0)*100);
-  function aggregate(g,end){const accounts=data.accounts.filter(a=>(g==='ALL'||groupOf(a)===g)&&a.fecha_saldo_inicial<=end);const totals={ARS:0,USD:0},present={ARS:false,USD:false};for(const a of accounts){totals[a.moneda]+=cents(calculateBalance(a,end));present[a.moneda]=true;}return {accounts,totals,present};}
+  function aggregate(g,end){const accounts=data.accounts.filter(a=>(g==='ALL'||groupOf(a)===g)&&a.fecha_saldo_inicial<=end);const visibleAccounts=accounts.filter(a=>a.visible!==false);const totals={ARS:0,USD:0},present={ARS:false,USD:false};for(const a of accounts){totals[a.moneda]+=cents(calculateBalance(a,end));present[a.moneda]=true;}return {accounts,visibleAccounts,totals,present};}
   function balancesHTML(result){return `<div class="ld6-balances">${['ARS','USD'].map(c=>`<div><span>Saldo ${c}</span><strong>${result.present[c]?money(result.totals[c]/100,c):'—'}</strong></div>`).join('')}</div>`;}
   function drawAll(){
     const {end}=getRange();
     for(const g of groups){
       const r=aggregate(g,end);byId('ld6bal'+g).innerHTML=balancesHTML(r);
-      byId('ld6acc'+g).innerHTML=r.accounts.map(a=>`<div class="ld-account"><div class="ld-account-name">${esc(a.nombre)}<small>${esc(a.tipo.replaceAll('_',' '))}${a.activa?'':' · Inactiva'}</small></div><div class="ld-account-value">${money(calculateBalance(a,end),a.moneda)}</div></div>`).join('')||'<div class="ld-empty">Sin cuentas abiertas al cierre elegido.</div>';
+      byId('ld6acc'+g).innerHTML=r.visibleAccounts.map(a=>`<div class="ld-account"><div class="ld-account-name">${esc(a.nombre)}<small>${esc(a.tipo.replaceAll('_',' '))}${a.activa?'':' · Inactiva'}</small></div><div class="ld-account-value">${money(calculateBalance(a,end),a.moneda)}</div></div>`).join('')||'<div class="ld-empty">No hay cuentas visibles para este negocio.</div>'+(r.accounts.length>r.visibleAccounts.length?`<small class="ld-muted ld-hidden-note">${r.accounts.length-r.visibleAccounts.length} cuenta(s) oculta(s). Siguen incluidas en el total consolidado.</small>`:'');
       drawBook(g);
     }
     const r=aggregate('ALL',end);
@@ -244,25 +246,124 @@
     root.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',closeModal));
   }
   function closeModal(){const root=byId('ldModalRoot');if(root)root.innerHTML='';}
-  function openAccountForm(){
+  function openAccountForm(existing=null){
     if(!access())return;
-    modal(`<h2>Nueva cuenta</h2><form id="ldAccountForm" class="ld-form-grid">
-      <div class="ld-field ld-full"><label>Nombre de la cuenta</label><input name="nombre" required minlength="2" maxlength="100" placeholder="Ej. Banco Galicia"></div>
-      <div class="ld-field"><label>Negocio</label><select name="negocio" required><option value="">Elegir negocio…</option><option value="GARUPA">GARUPA</option><option value="JARDIN">JARDÍN</option><option value="OTROS">Otras cuentas</option></select></div><div class="ld-field"><label>Tipo</label><select name="tipo"><option value="BANCO">Banco</option><option value="EFECTIVO">Efectivo / Caja</option><option value="MERCADO_PAGO">Mercado Pago</option><option value="PLAZO_FIJO">Plazo fijo</option><option value="OTRA">Otra</option></select></div>
-      <div class="ld-field"><label>Moneda</label><select name="moneda"><option value="ARS">Pesos argentinos</option><option value="USD">Dólares</option></select></div>
-      <div class="ld-field"><label>Saldo inicial</label><input name="saldo_inicial" type="number" step="0.01" value="0" required></div>
-      <div class="ld-field"><label>Fecha del saldo inicial</label><input name="fecha_saldo_inicial" type="date" value="${isoDate(new Date())}" required></div>
-      <div class="ld-field ld-full"><small class="ld-muted">Importante: el saldo inicial es una foto contable de esta fecha. No vuelvas a registrar como ingresos los movimientos anteriores que ya estén incluidos en ese saldo.</small></div>
-      <div class="ld-field ld-full"><div class="ld-modal-actions"><button type="button" class="ld-btn" data-close>Cancelar</button><button type="submit" class="ld-btn ld-primary">Guardar cuenta</button></div></div></form>`);
-    byId('ldAccountForm').addEventListener('submit',async e=>{
-      e.preventDefault();const f=new FormData(e.target);const btn=e.target.querySelector('[type="submit"]');btn.disabled=true;
-      try{const {error}=await sb.from('libro_diario_cuentas').insert({user_id:data.uid,nombre:String(f.get('nombre')).trim(),negocio:f.get('negocio'),tipo:f.get('tipo'),moneda:f.get('moneda'),saldo_inicial:Number(f.get('saldo_inicial')),fecha_saldo_inicial:f.get('fecha_saldo_inicial')});if(error)throw error;closeModal();await refreshData();}
-      catch(ex){alert('No se pudo guardar la cuenta: '+ex.message);btn.disabled=false;}
+    const editing=!!existing;
+    const currencyLocked=editing;
+    const typeOptions=[['BANCO','Banco'],['EFECTIVO','Efectivo / Caja'],['MERCADO_PAGO','Mercado Pago'],['BILLETERA_VIRTUAL','Billetera virtual'],['PLAZO_FIJO','Plazo fijo'],['OTRA','Otra']];
+    const typeHtml=typeOptions.map(([value,name])=>`<option value="${value}" ${existing?.tipo===value?'selected':''}>${name}</option>`).join('');
+    const businessField=editing
+      ? `<div class="ld-field"><label>Negocio</label><input value="${esc(label(groupOf(existing)))}" disabled><small class="ld-muted">El negocio se mantiene para proteger los movimientos existentes.</small></div>`
+      : `<div class="ld-field"><label>Negocio</label><select name="negocio" required><option value="">Elegir negocio…</option><option value="GARUPA">GARUPA</option><option value="JARDIN">JARDÍN</option><option value="OTROS">Otras cuentas</option></select></div>`;
+    const currencyField=`<div class="ld-field"><label>Moneda</label><select name="moneda" ${currencyLocked?'disabled':''}><option value="ARS" ${existing?.moneda==='ARS'?'selected':''}>Pesos argentinos</option><option value="USD" ${existing?.moneda==='USD'?'selected':''}>Dólares</option></select>${currencyLocked?'<small class="ld-muted">La moneda no se modifica para proteger los saldos y movimientos históricos. Para otra moneda, creá una cuenta nueva.</small>':''}</div>`;
+    const initialFields=editing
+      ? `<div class="ld-field ld-full"><small class="ld-muted">Los datos históricos no se sobrescriben. Para corregir el saldo actual utilizá “Ajustar saldo” desde Administrar cuentas.</small></div>`
+      : `<div class="ld-field"><label>Saldo inicial</label><input name="saldo_inicial" type="number" step="0.01" value="0" required></div><div class="ld-field"><label>Fecha del saldo inicial</label><input name="fecha_saldo_inicial" type="date" value="${isoDate(new Date())}" required></div><div class="ld-field ld-full"><small class="ld-muted">El saldo inicial es una foto contable de esta fecha. No vuelvas a registrar movimientos anteriores ya incluidos.</small></div>`;
+    modal(`<h2>${editing?'Editar cuenta':'Nueva cuenta'}</h2><form id="ldAccountForm" class="ld-form-grid">
+      <div class="ld-field ld-full"><label>Nombre de la cuenta</label><input name="nombre" required minlength="2" maxlength="100" value="${editing?esc(existing.nombre):''}" placeholder="Ej. Banco Galicia"></div>
+      ${businessField}
+      <div class="ld-field"><label>Tipo</label><select name="tipo" required>${typeHtml}</select></div>
+      ${currencyField}
+      ${initialFields}
+      <div class="ld-field ld-full"><div class="ld-modal-actions"><button type="button" class="ld-btn" data-close>Cancelar</button><button type="submit" class="ld-btn ld-primary">${editing?'Guardar cambios':'Guardar cuenta'}</button></div></div></form>`);
+    const form=byId('ldAccountForm');
+    form.addEventListener('submit',async e=>{
+      e.preventDefault();
+      const f=new FormData(form),btn=form.querySelector('[type="submit"]');
+      const nombre=String(f.get('nombre')||'').trim(),tipo=String(f.get('tipo')||'');
+      if(nombre.length<2||nombre.length>100){alert('El nombre debe tener entre 2 y 100 caracteres.');return;}
+      btn.disabled=true;
+      try{
+        let req;
+        if(editing){
+          req=sb.from('libro_diario_cuentas').update({nombre,tipo}).eq('id',existing.id).eq('user_id',data.uid);
+        }else{
+          req=sb.from('libro_diario_cuentas').insert({
+            user_id:data.uid,nombre,negocio:f.get('negocio'),tipo,
+            moneda:f.get('moneda'),saldo_inicial:Number(f.get('saldo_inicial')),
+            fecha_saldo_inicial:f.get('fecha_saldo_inicial'),visible:true
+          });
+        }
+        const {error}=await req;if(error)throw error;
+        closeModal();await refreshData();
+        if(editing)openAccountManager();
+      }catch(ex){alert('No se pudo guardar la cuenta: '+ex.message);btn.disabled=false;}
+    });
+  }
+
+  function openAccountManager(){
+    if(!access())return;
+    const groupsHtml=groups.map(g=>{
+      const accounts=data.accounts.filter(a=>groupOf(a)===g).sort((a,b)=>a.nombre.localeCompare(b.nombre,'es'));
+      return `<section class="ld-account-manager-group"><h3>${esc(label(g))}</h3>${accounts.length?accounts.map(a=>{
+        const balance=calculateBalance(a,today),visible=a.visible!==false;
+        return `<article class="ld-account-manager-row ${visible?'':'is-hidden'}">
+          <div class="ld-account-manager-main"><strong>${esc(a.nombre)}</strong><small>${esc(a.tipo.replaceAll('_',' '))} · ${a.moneda} · ${a.activa?'Operativa':'Inactiva'}</small><span class="ld-account-manager-state ${visible?'is-visible':'is-hidden'}">${visible?'Visible':'Oculta'}</span></div>
+          <div class="ld-account-manager-balance"><strong>${balance===null?'—':money(balance,a.moneda)}</strong><small>Saldo al ${fmtDay(today)}</small></div>
+          <div class="ld-account-manager-actions">
+            <button type="button" class="ld-btn" data-account-edit="${esc(a.id)}">Editar</button>
+            <button type="button" class="ld-btn" data-account-adjust="${esc(a.id)}">Ajustar saldo</button>
+            <button type="button" class="ld-btn" data-account-toggle="${esc(a.id)}">${visible?'Ocultar':'Mostrar'}</button>
+          </div>
+        </article>`;
+      }).join(''):'<div class="ld-empty">No hay cuentas en este negocio.</div>'}</section>`;
+    }).join('');
+    modal(`<div class="ld-account-manager-head"><div><h2>Administrar cuentas</h2><p class="ld-muted">Editá nombres y tipos, corregí saldos y configurá qué cuentas aparecen en cada negocio.</p></div></div>
+      <div class="ld-account-manager-help">Ocultar una cuenta no elimina sus movimientos ni modifica el total consolidado. Solo la quita de las tarjetas de cuentas y de los selectores para nuevos movimientos. Podés volver a mostrarla cuando quieras.</div>
+      <div class="ld-account-manager-list">${groupsHtml}</div>
+      <div class="ld-modal-actions"><button type="button" class="ld-btn" data-close>Cerrar</button><button type="button" class="ld-btn ld-primary" id="ldManagerNewAccount">＋ Nueva cuenta</button></div>`);
+    const root=byId('ldModalRoot'),dialog=root.querySelector('.ld-modal');
+    dialog.classList.add('ld-modal-wide');
+    root.querySelector('#ldManagerNewAccount').addEventListener('click',()=>openAccountForm());
+    root.querySelectorAll('[data-account-edit]').forEach(b=>b.addEventListener('click',()=>{
+      const account=data.accounts.find(a=>a.id===b.dataset.accountEdit);if(account)openAccountForm(account);
+    }));
+    root.querySelectorAll('[data-account-adjust]').forEach(b=>b.addEventListener('click',()=>{
+      const account=data.accounts.find(a=>a.id===b.dataset.accountAdjust);if(account)openBalanceAdjustment(account);
+    }));
+    root.querySelectorAll('[data-account-toggle]').forEach(b=>b.addEventListener('click',async()=>{
+      const account=data.accounts.find(a=>a.id===b.dataset.accountToggle);if(!account)return;
+      b.disabled=true;
+      try{
+        const {error}=await sb.from('libro_diario_cuentas').update({visible:account.visible===false,updated_at:new Date().toISOString()}).eq('id',account.id).eq('user_id',data.uid);
+        if(error)throw error;
+        await refreshData();openAccountManager();
+      }catch(ex){alert('No se pudo cambiar la visibilidad: '+ex.message);b.disabled=false;}
+    }));
+  }
+
+  function openBalanceAdjustment(account){
+    if(!access())return;
+    const current=calculateBalance(account,today);
+    if(current===null){alert('La fecha del saldo inicial es posterior a hoy. No se puede ajustar el saldo actual.');return;}
+    modal(`<h2>Ajustar saldo · ${esc(account.nombre)}</h2><form id="ldBalanceAdjustForm" class="ld-form-grid">
+      <div class="ld-field"><label>Saldo calculado actual</label><input value="${money(current,account.moneda)}" disabled></div>
+      <div class="ld-field"><label>Saldo real informado</label><input name="saldo_real" type="number" step="0.01" required value="${Number(current).toFixed(2)}"></div>
+      <div class="ld-field ld-full"><small class="ld-muted">Se registrará automáticamente un ingreso o egreso por la diferencia, con fecha de hoy. No se sobrescriben los movimientos anteriores y el ajuste queda auditado.</small></div>
+      <div class="ld-field ld-full"><div class="ld-modal-actions"><button type="button" class="ld-btn" data-close>Cancelar</button><button type="submit" class="ld-btn ld-primary">Registrar ajuste</button></div></div></form>`);
+    const form=byId('ldBalanceAdjustForm');
+    form.addEventListener('submit',async e=>{
+      e.preventDefault();
+      const f=new FormData(form),target=Number(f.get('saldo_real'));
+      if(!Number.isFinite(target)){alert('Ingresá un saldo válido.');return;}
+      const difference=Math.round((target-current)*100)/100;
+      if(difference===0){alert('El saldo ya coincide. No hace falta registrar ningún ajuste.');return;}
+      const btn=form.querySelector('[type="submit"]');btn.disabled=true;
+      try{
+        const {error}=await sb.from('libro_diario_movimientos').insert({
+          user_id:data.uid,fecha:today,tipo:difference>0?'INGRESO':'EGRESO',
+          cuenta_id:account.id,cuenta_destino_id:null,categoria:'Ajuste de saldo',
+          detalle:'Ajuste manual de saldo · '+account.nombre,importe:Math.abs(difference),
+          origen:'MANUAL',origen_referencia:'AJUSTE_SALDO_MANUAL'
+        });
+        if(error)throw error;
+        closeModal();await refreshData();openAccountManager();
+      }catch(ex){alert('No se pudo registrar el ajuste: '+ex.message);btn.disabled=false;}
     });
   }
   function openMoveForm(existing=null,group=null){
     if(!access())return;
-    const active=data.accounts.filter(a=>a.activa||a.id===existing?.cuenta_id||a.id===existing?.cuenta_destino_id);
+    const active=data.accounts.filter(a=>(a.activa&&a.visible!==false)||a.id===existing?.cuenta_id||a.id===existing?.cuenta_destino_id);
     const sources=active.filter(a=>!group||groupOf(a)===group||a.id===existing?.cuenta_id);
     if(!sources.length){alert('Primero creá una cuenta para este negocio.');return;}
     const options=arr=>arr.map(a=>`<option value="${esc(a.id)}">${label(groupOf(a))} · ${esc(a.nombre)}</option>`).join('');
