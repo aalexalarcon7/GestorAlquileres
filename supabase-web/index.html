@@ -16595,6 +16595,13 @@ error = deleteResponse.error;
       return `GST-${datePart}-${rawId.slice(-5) || 'SN'}`;
     }
 
+    // Comparar categorías sin alterar los registros originales.
+    function normalizarCategoriaGasto(valor){
+      const clave = String(valor ?? '').trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+      const alias = { SUELDOS:'SUELDO', IMPUESTOS:'IMPUESTO', SERVICIOS:'SERVICIO', INSUMOS:'INSUMO', REPARACIONES:'REPARACION', OTROS:'OTRO' };
+      return Object.prototype.hasOwnProperty.call(alias, clave) ? alias[clave] : (clave || 'OTRO');
+    }
+
     function normalizeGasto(payload){
       const id = payload.id || generateGastoId();
       const fecha = payload.fecha || today();
@@ -16622,7 +16629,7 @@ error = deleteResponse.error;
       const mes = $('infMes')?.value || '';
 
       let rows = [...gastosCache];
-      if (categoria !== 'TODOS') rows = rows.filter(x => x.categoria === categoria);
+      if (categoria !== 'TODOS') rows = rows.filter(x => normalizarCategoriaGasto(x.categoria) === normalizarCategoriaGasto(categoria));
       if (mes) rows = rows.filter(x => String(x.fecha || '').slice(0,7) === mes);
       if (q){
         rows = rows.filter(x =>
@@ -16630,6 +16637,8 @@ error = deleteResponse.error;
           String(x.concepto || '').toLowerCase().includes(q) ||
           String(x.beneficiario || '').toLowerCase().includes(q) ||
           String(x.categoria || '').toLowerCase().includes(q) ||
+          normalizarCategoriaGasto(x.categoria).toLowerCase().includes(q) ||
+          (normalizarCategoriaGasto(x.categoria) === 'SUELDO' && 'sueldos'.includes(q)) ||
           String(x.medio || '').toLowerCase().includes(q)
         );
       }
@@ -16647,8 +16656,8 @@ error = deleteResponse.error;
 
     function computeGastosKPIs(rows){
       const total = rows.reduce((a,x)=>a+Number(x.monto||0),0);
-      const sueldos = rows.filter(x=>x.categoria==='SUELDO').reduce((a,x)=>a+Number(x.monto||0),0);
-      const otros = rows.filter(x=>x.categoria!=='SUELDO').reduce((a,x)=>a+Number(x.monto||0),0);
+      const sueldos = rows.filter(x=>normalizarCategoriaGasto(x.categoria)==='SUELDO').reduce((a,x)=>a+Number(x.monto||0),0);
+      const otros = rows.filter(x=>normalizarCategoriaGasto(x.categoria)!=='SUELDO').reduce((a,x)=>a+Number(x.monto||0),0);
       const cantidad = rows.length;
       return { total, sueldos, otros, cantidad };
     }
@@ -16862,7 +16871,8 @@ error = deleteResponse.error;
       if ($('infTotalRows')) $('infTotalRows').textContent = `${rows.length} registros`;
 
       rows.forEach(x => {
-        const badgeClass = x.categoria === 'SUELDO' ? 'b-ok' : (x.categoria === 'IMPUESTO' ? 'b-bad' : 'b-info');
+        const categoriaNormalizada = normalizarCategoriaGasto(x.categoria);
+        const badgeClass = categoriaNormalizada === 'SUELDO' ? 'b-ok' : (categoriaNormalizada === 'IMPUESTO' ? 'b-bad' : 'b-info');
         const tr = document.createElement('tr');
         tr.innerHTML = `
           <td><b>${x.numero}</b></td>
@@ -16934,7 +16944,7 @@ error = deleteResponse.error;
         id: payload.id,
         numero: payload.numero,
         fecha: payload.fecha,
-        categoria: payload.categoria,
+        categoria: existing && normalizarCategoriaGasto(existing.categoria) === payload.categoria ? existing.categoria : payload.categoria,
         concepto: payload.concepto,
         beneficiario: payload.beneficiario || null,
         medio: payload.medio,
@@ -16974,7 +16984,7 @@ error = deleteResponse.error;
       if (!item) return;
       gastoEditId = item.id;
       $('gFecha').value = item.fecha || today();
-      $('gCategoria').value = item.categoria || 'OTRO';
+      $('gCategoria').value = normalizarCategoriaGasto(item.categoria);
       $('gConcepto').value = item.concepto || '';
       $('gBeneficiario').value = item.beneficiario || '';
       populatePaymentMethodSelect('gMedio', item.medio || 'EFECTIVO');
