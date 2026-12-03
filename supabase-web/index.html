@@ -8830,6 +8830,24 @@ td:last-child{
       updateTopSearchUI();
     }
 
+    // El perfil de consulta nunca inicia el flujo operativo.
+    function gaRedirectConsulta(session){
+      if (!session?.user || authRecoveryMode) return false;
+      let role = null;
+      try {
+        const b = session.access_token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/');
+        role = JSON.parse(atob(b.padEnd(Math.ceil(b.length/4)*4,'='))).role;
+      } catch (_) {}
+      if (role !== 'ga_consulta_financiera' && String(session.user.app_metadata?.ga_consulta_financiera) !== 'true') return false;
+      ++gaAuthRevision;
+      gaActiveSessionUid = null;
+      user = null;
+      toggle(false, null);
+      $('loginCard').style.display = 'none';
+      window.location.replace(new URL('./consulta-financiera.html', window.location.href).href);
+      return true;
+    }
+
     async function login(){
       setLoginMessage('');
       try{
@@ -8883,7 +8901,9 @@ td:last-child{
         authRecoveryMode = false;
         showPasswordRecoveryMode(false);
         setLoginMessage('Contraseña actualizada. Ya podés seguir usando el sistema.', 'success');
-        const { data } = await sb.auth.getSession();
+        const { data, error: sessionError } = await sb.auth.getSession();
+        if (sessionError) throw sessionError;
+        if (gaRedirectConsulta(data.session)) return;
         user = data.session?.user || null;
         if (user) await loadCurrentUserRole(); else resetCurrentUserRole();
         gaActiveSessionUid = user?.id || null;
@@ -10698,6 +10718,7 @@ async function recoverAppAfterTabWake(reason = 'tab-wake'){
     const { data, error } = await sb.auth.getSession();
     if (error) throw error;
     const session = data?.session;
+    if (gaRedirectConsulta(session)) return;
     if (!session?.user) {
       if (user) gaQueueAuthEvent('SIGNED_OUT', null);
       return;
@@ -18534,6 +18555,7 @@ error = deleteResponse.error;
         return;
       }
       if (authRecoveryMode && session?.user) return;
+      if (gaRedirectConsulta(session)) return;
       // Supabase may emit SIGNED_IN again when a tab regains focus. Avoid
       // calling Supabase inside its auth callback or rebuilding the current view.
       if (!authRecoveryMode && event !== 'PASSWORD_RECOVERY' && session?.user?.id && session.user.id === gaActiveSessionUid && session.user.id === user?.id) {
@@ -18562,6 +18584,7 @@ error = deleteResponse.error;
           const check = await sb.auth.getSession();
           if (revision !== gaAuthRevision || check.error || check.data?.session?.user?.id !== next.id) return;
           if (gaActiveSessionUid === next.id && user?.id === next.id) { toggle(true, user); return; }
+          if (gaRedirectConsulta(check.data.session)) return;
           user = check.data.session.user;
           await loadCurrentUserRole();
           if (revision !== gaAuthRevision || user?.id !== next.id) return;
@@ -18607,7 +18630,9 @@ error = deleteResponse.error;
       if ($('rememberMe')) $('rememberMe').addEventListener('change', persistRememberedEmail);
       if ($('email')) $('email').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('pass')?.focus(); });
       if ($('pass')) $('pass').addEventListener('keydown', (e) => { if (e.key === 'Enter') login(); });
-      const { data } = await sb.auth.getSession();
+      const { data, error } = await sb.auth.getSession();
+      if (error) throw error;
+      if (gaRedirectConsulta(data.session)) return;
       user = data.session?.user || null;
       if (user) await loadCurrentUserRole(); else resetCurrentUserRole();
       gaActiveSessionUid = user?.id || null;
