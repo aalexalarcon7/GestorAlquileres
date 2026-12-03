@@ -17339,14 +17339,13 @@ error = deleteResponse.error;
         `<td class="right">${balanceDinero(r.pendiente_cobrable)}</td>`+
         `<td class="right">${balanceDinero(r.incobrable)}</td>`+
         `<td class="right">${balancePorcentaje(r.cobrado_cuotas,r.facturacion)}</td>`+
-        `<td class="center">${r.cuotas_pendientes+r.cuotas_parciales}</td>`+
-        `<td class="center">${r.cuotas_inconsistentes ? `<button type="button" title="Ver cuotas a revisar de ${escapeHtml(r.mes_nombre)}" class="balance-anomalias-month" onclick="balanceRealMostrarInconsistencias(${Number(r.mes)})" aria-label="Ver ${r.cuotas_inconsistentes} cuotas con diferencias en ${escapeHtml(r.mes_nombre)}">${r.cuotas_inconsistentes}</button>` : '—'}</td></tr>`;
+        `<td class="center">${r.cuotas_pendientes+r.cuotas_parciales}</td></tr>`;
     }
     function balanceRealTable(rows) {
       return `<div class="tableWrap balance-live-table"><table class="balance-table"><thead><tr>`+
         `<th>Mes</th><th class="right">Facturado</th><th class="right">Cobrado</th>`+
         `<th class="right">Por cobrar</th><th class="right">Incobrable</th><th class="right">%</th>`+
-        `<th class="center">Cuotas c/deuda</th><th class="center">Control</th>`+
+        `<th class="center">Cuotas c/deuda</th>`+
         `</tr></thead><tbody>${rows.map(balanceRealMonthlyRow).join('')}</tbody></table></div>`;
     }
     function balanceChartConfigs(rows) {
@@ -17523,7 +17522,6 @@ error = deleteResponse.error;
         const pagadoAnual=balanceSum(rows,'cobrado_cuotas');
         const saldoAnual=balanceSum(rows,'pendiente_cobrable');
         const incAnual=balanceSum(rows,'incobrable');
-        const anom=balanceSum(rows,'cuotas_inconsistentes');
         $('balanceRealContent').innerHTML=`
           <div class="balance-live-section"><div class="balance-live-title"><h3>Deuda actual de activos</h3>`+
           `<span class="badge b-info">Cartera vigente</span></div>`+
@@ -17553,7 +17551,7 @@ error = deleteResponse.error;
           `<span>Cobrado <strong>${balanceDinero(pagadoAnual)}</strong></span>`+
           `<span>Por cobrar <strong>${balanceDinero(saldoAnual)}</strong></span>`+
           `<span>Incobrable <strong>${balanceDinero(incAnual)}</strong></span>`+
-          `</div>${anom?`<details id="balanceRealAnomalias" class="balance-anomalias"><summary>${anom} cuota(s) con importes a revisar · Identificar cuotas</summary><div class="balance-anomalias-body" id="balanceRealAnomaliasContenido" aria-live="polite"><p class="balance-anomalias-desc">Consultando cuotas...</p></div></details>`:''}`+
+          `</div>`+
           `${balanceRealTable(rows)}</div>`+
           `<div class="balance-grid balance-grid-real" aria-label="Gráficos anuales de Balance real">`+
           `<section class="card balance-chart-card" aria-label="Facturación versus cobranza">`+
@@ -17575,7 +17573,6 @@ error = deleteResponse.error;
           `</div>`+
           `<p class="balance-live-note">El cobrado se asigna al mes de la cuota, aunque el pago se haya recibido en otra fecha. Los incobrables se informan por separado.</p>`;
         renderBalanceRealCharts(rows);
-        if(anom>0)await renderBalanceRealInconsistencias(year,rows,seq);
       }catch(e){
         if(seq!==balanceRealState.renderSeq)return;
         destroyBalanceRealCharts();
