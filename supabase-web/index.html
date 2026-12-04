@@ -6529,6 +6529,13 @@ td:last-child{
   <link rel="stylesheet" href="./libro-diario-negocios.css?v=20261126-6">
   <link rel="stylesheet" href="./libro-diario-historico.css?v=20261117-3">
   <link rel="stylesheet" href="./libro-diario-conciliacion.css?v=20261125-4">
+<style id="gaConsultaIntegratedStyles">
+.ga-consulta-native{display:none!important}#gaConsultaMount[hidden]{display:none!important}
+body.role-consulta-financiera #app,body.role-consulta-financiera #loginCard,body.role-consulta-financiera #appSidebar .sb-nav>:not(.ga-consulta-native),body.role-consulta-financiera .mobile-bottom-nav>:not(.ga-consulta-native),body.role-consulta-financiera #topHeader .search,body.role-consulta-financiera #topHeader .top-actions>:not(.ga-consulta-native){display:none!important}
+body.role-consulta-financiera #appSidebar .sb-nav>.ga-consulta-native{display:flex!important}body.role-consulta-financiera #topHeader .ga-consulta-native{display:inline-flex!important;align-items:center}body.role-consulta-financiera #gaConsultaMobileLogout{display:none!important}
+body.role-consulta-financiera #gaConsultaMount{min-width:0;width:100%;margin:0}body.role-consulta-financiera #topHeader{display:flex!important}
+@media(max-width:1100px){body.role-consulta-financiera .mobile-bottom-nav{grid-template-columns:minmax(0,1fr)!important}body.role-consulta-financiera .mobile-bottom-nav>.ga-consulta-native{display:flex!important;justify-content:center}body.role-consulta-financiera #gaConsultaMobileLogout{display:inline-flex!important}}
+</style>
 </head>
 <body class="ga-booting">
 <!-- SPLASH -->
@@ -6560,7 +6567,7 @@ td:last-child{
           </button>
         </div>
       </div>
-      <nav class="sb-nav">
+      <nav class="sb-nav"><div class="sb-section-label ga-consulta-native">Análisis</div><button id="gaConsultaNav" class="sb-item active ga-consulta-native" type="button" title="Libro Diario" aria-label="Libro Diario" data-route="consulta-financiera"><span class="sb-item-icon ui-icon" data-ui-icon="wallet"></span><span class="sb-item-label">Libro Diario</span></button>
         <div class="sb-section-label">Principal</div>
         <button class="sb-item active" title="Inicio" aria-label="Inicio" data-route="inicio" onclick="setRoute('inicio')"><span class="sb-item-icon ui-icon" data-ui-icon="home"></span><span class="sb-item-label">Inicio</span></button>
         <div class="sb-section-label">Gestión</div>
@@ -6581,7 +6588,7 @@ td:last-child{
       </div>
     </aside>
 
-    <nav class="mobile-bottom-nav" aria-label="Navegación móvil">
+    <nav class="mobile-bottom-nav" aria-label="Navegación móvil"><button id="gaConsultaMobileNav" class="mobile-nav-item active ga-consulta-native" type="button" data-route="consulta-financiera"><span class="mobile-nav-icon ui-icon" data-ui-icon="wallet"></span><span class="mobile-nav-label">Libro Diario</span></button>
       <button class="mobile-nav-item" type="button" data-route="activos" onclick="setRoute('activos')">
         <span class="mobile-nav-icon ui-icon" data-ui-icon="building"></span>
         <span class="mobile-nav-label">Activos</span>
@@ -6618,6 +6625,7 @@ td:last-child{
           </div>
         </div>
         <div class="top-actions">
+          <span class="badge b-info ga-consulta-native">Solo lectura</span><button type="button" class="btn secondary ga-consulta-native" id="gaConsultaRefresh"><span class="ui-icon sm" data-ui-icon="refresh"></span>Refrescar</button><button type="button" class="btn ga-consulta-native" id="gaConsultaMobileLogout">Salir</button>
           <button class="btn secondary top-refresh-btn" onclick="refreshAll()"><span class="ui-icon sm" data-ui-icon="refresh"></span>Refrescar</button>
         </div>
       </header>
@@ -6684,6 +6692,7 @@ td:last-child{
       </section>
 
       <!-- APP -->
+      <section id="gaConsultaMount" hidden aria-label="Libro Diario · Consulta Financiera"></section>
       <section id="app" style="display:none;">
         <section id="viewInicio"></section>
 
@@ -7873,12 +7882,14 @@ td:last-child{
     }
 
     function canAccessRouteByRole(r){
+      if (gaConsultaActive) return false;
       if (String(r || '') === 'documentos') return false; // GA_LEGAJOS_RUTA_OCULTA
       if (!isTrabajador()) return true;
       return TRABAJADOR_ROUTES.has(String(r || ''));
     }
 
     async function loadCurrentUserRole(){
+      if (gaConsultaActive) return currentUserRole;
       currentUserRole = USER_ROLES.JEFE;
       currentUserProfile = null;
       if (!user) { applyRoleUI(); return currentUserRole; }
@@ -8738,6 +8749,7 @@ td:last-child{
     }
 
     function setRoute(r){
+      if (gaConsultaActive) return;
       if (!canAccessRouteByRole(r)) {
         if (user) console.warn('[Roles] Ruta bloqueada para trabajador:', r);
         r = getDefaultRouteForRole();
@@ -8830,21 +8842,88 @@ td:last-child{
       updateTopSearchUI();
     }
 
-    // El perfil de consulta nunca inicia el flujo operativo.
-    function gaRedirectConsulta(session){
-      if (!session?.user || authRecoveryMode) return false;
-      let role = null;
-      try {
-        const b = session.access_token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/');
-        role = JSON.parse(atob(b.padEnd(Math.ceil(b.length/4)*4,'='))).role;
-      } catch (_) {}
-      if (role !== 'ga_consulta_financiera' && String(session.user.app_metadata?.ga_consulta_financiera) !== 'true') return false;
+
+    // gaConsultaIntegratedV1: el contenido aislado utiliza el cliente autenticado del Gestor.
+    function gaCreateConsultaReport(mount, client){
+      const shadow=mount.attachShadow({mode:'open'});
+      shadow.innerHTML="<style>\n:host{color-scheme:light;--bg:#f5f7fb;--surface:#fff;--sub:#f8fafc;--ink:#0f172a;--muted:#64748b;--edge:rgba(15,23,42,.12);--blue:#2563eb;--blue-soft:#eff6ff;--green:#15803d;--red:#b91c1c;--on-primary:#fff;--shadow:0 3px 12px rgba(15,23,42,.035);--nav:248px}\n:host-context([data-theme=\"dark\"]){color-scheme:dark;--bg:#0b0f17;--surface:#121a27;--sub:#0f1724;--ink:#e8eef7;--muted:#9aa4b2;--edge:rgba(255,255,255,.12);--blue:#93c5fd;--blue-soft:#172b48;--green:#4ade80;--red:#fca5a5;--on-primary:#0b0f17;--shadow:none}\n*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:90px}:host{color:var(--ink);font:14px/1.5 system-ui,-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif} [hidden]{display:none!important}h1,h2,h3,p{margin:0}h1{font-size:24px;letter-spacing:-.7px;line-height:1.2}h2{font-size:16px;letter-spacing:-.25px}h3{font-size:14px}button,input,select{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--edge);border-radius:9px;min-height:40px;padding:9px 12px}button{cursor:pointer;font-weight:650}button:disabled{opacity:.55;cursor:wait}button.primary{background:var(--ink);color:var(--on-primary);border-color:var(--ink)}a{color:inherit;text-decoration:none}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--blue);outline-offset:3px}svg{width:20px;height:20px;flex:none} .muted{color:var(--muted);font-size:12px}.eyebrow{font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:1px;color:var(--muted)}.brand{display:flex;gap:12px;align-items:center;min-width:0}.brand img{width:44px;height:44px;object-fit:contain;border-radius:11px;background:#fff;border:1px solid var(--edge)}.brand strong{font-size:16px;letter-spacing:-.4px}.panel{background:var(--surface);border:1px solid var(--edge);border-radius:14px;padding:18px;box-shadow:var(--shadow);min-width:0}.login{max-width:430px;margin:10vh auto;padding:26px}.status{color:var(--red);font-size:13px;overflow-wrap:anywhere}.status:empty{display:none}.layout{display:grid;grid-template-columns:var(--nav) minmax(0,1fr);min-height:100vh}.sidebar{position:sticky;top:0;height:100vh;background:var(--surface);border-right:1px solid var(--edge);padding:22px 15px;display:flex;flex-direction:column;gap:25px;overflow:auto}.sidebar .brand{padding:0 7px}.nav{display:grid;gap:5px}.nav-title{padding:0 10px 5px;color:var(--muted);font-size:10px;font-weight:750;text-transform:uppercase;letter-spacing:.7px}.nav a{display:flex;align-items:center;gap:11px;border-radius:9px;padding:11px 10px;font-size:13px;font-weight:650;color:var(--muted)}.nav a:hover{background:var(--sub);color:var(--ink)}.nav a.active{background:var(--blue-soft);color:var(--blue)}.side-bottom{margin-top:auto;display:grid;gap:12px}.profile{border-top:1px solid var(--edge);padding:15px 5px 0;display:flex;align-items:center;gap:10px}.avatar{width:34px;height:34px;display:grid;place-items:center;border:1px solid var(--edge);background:var(--sub);border-radius:10px;color:var(--muted);flex:none;font-weight:750}.session{font-size:11px;color:var(--muted);overflow-wrap:anywhere}.side-bottom button{display:flex;align-items:center;gap:10px;justify-content:center;width:100%}.workspace{min-width:0}.topbar{position:sticky;top:0;z-index:5;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:15px 24px;background:var(--surface);border-bottom:1px solid var(--edge)}.breadcrumb{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)}.breadcrumb strong{color:var(--ink)}.top-actions{display:flex;gap:9px;align-items:center}.icon-btn{min-width:40px;padding:8px;display:inline-grid;place-items:center}.lock{display:inline-flex;gap:5px;align-items:center;border:1px solid var(--edge);border-radius:7px;background:var(--sub);padding:6px 9px;color:var(--muted);font-weight:650;font-size:11px}.lock svg{width:14px;height:14px}.content{padding:24px;max-width:1800px;margin:auto;display:grid;grid-template-columns:minmax(0,1fr);gap:17px;min-width:0}.page-title{display:flex;justify-content:space-between;align-items:end;gap:12px;flex-wrap:wrap}.page-title p{margin-top:5px}.controls{display:flex;align-items:end;gap:12px;flex-wrap:wrap}.controls label{display:grid;gap:5px;font-size:11px;font-weight:700;min-width:140px;flex:1;max-width:280px}.controls button{display:flex;align-items:center;gap:8px}.controls button svg{width:16px;height:16px}.filter-panel{padding:14px 18px}.filter-panel #rangeLabel{margin-top:8px}#report{display:grid;grid-template-columns:minmax(0,1fr);gap:20px;min-width:0}#report>section{min-width:0}.section-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}.section-heading p{margin-top:3px}.currency-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.currency-card{padding:0;overflow:hidden}.currency-top{padding:18px 20px;background:var(--sub);border-bottom:1px solid var(--edge);display:flex;justify-content:space-between;align-items:flex-start;gap:12px}.currency-meta{display:flex;align-items:center;gap:8px;color:var(--muted);font-weight:650;font-size:12px}.currency-code{border:1px solid var(--edge);border-radius:6px;background:var(--surface);padding:2px 6px;font-size:10px;font-weight:800}.balance-label{font-size:11px;color:var(--muted);margin-top:15px}.balance-value{display:block;font-size:clamp(23px,2.1vw,36px);letter-spacing:-1px;font-variant-numeric:tabular-nums;line-height:1.25;margin-top:3px;overflow-wrap:anywhere}.balance-icon{width:38px;height:38px;display:grid;place-items:center;border:1px solid var(--edge);border-radius:9px;color:var(--blue);background:var(--surface)}.flow-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:16px 20px;gap:10px}.flow-grid .kpi+.kpi{border-left:1px solid var(--edge);padding-left:11px}.kpi .small{font-size:11px;font-weight:600;color:var(--muted)}.kpi strong{display:block;font-size:clamp(13px,1.12vw,19px);letter-spacing:-.35px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;margin-top:5px}.pos{color:var(--green)}.neg{color:var(--red)}.business-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:12px}.business-card{padding:15px;display:grid;gap:12px}.business-card-head{display:flex;gap:10px;align-items:center}.business-card-head .balance-icon{width:33px;height:33px}.business-card-head h3{font-size:13px}.business-values{display:grid;grid-template-columns:1fr 1fr;gap:10px}.business-values strong{display:block;font-size:15px;letter-spacing:-.3px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.business-values small{color:var(--muted);font-size:10px}.subhead{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}.subhead p{margin-top:3px}.scroll{min-width:0;max-width:100%;overflow:auto;border:1px solid var(--edge);border-radius:9px}table{width:100%;border-collapse:collapse;font-size:13px;min-width:620px}th,td{text-align:left;padding:11px 13px;border-bottom:1px solid var(--edge);white-space:nowrap}th{background:var(--sub);font-weight:750;color:var(--muted);font-size:10px;letter-spacing:.4px;text-transform:uppercase}td.name{white-space:normal;min-width:150px}td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}tbody tr:hover{background:var(--sub)}tfoot td{font-weight:750;background:var(--sub)}tbody tr:last-child td,tfoot tr:last-child td{border-bottom:0}tfoot tr:first-child td{border-top:1px solid var(--edge)}.currency-pill{display:inline-block;font-size:10px;border:1px solid var(--edge);border-radius:5px;padding:2px 6px;color:var(--muted);font-weight:750}.accounts-list{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.legend{display:flex;gap:12px;font-size:11px;color:var(--muted)}.dot{display:inline-block;width:8px;height:8px;border-radius:2px;background:var(--green);margin-right:4px}.dot.out{background:var(--red)}.chart{display:grid;gap:12px;margin-top:12px}.chart-row{display:grid;grid-template-columns:65px minmax(0,1fr);gap:12px;align-items:center;font-size:12px}.barline{display:grid;grid-template-columns:minmax(0,1fr) minmax(85px,auto);gap:8px;align-items:center;font-size:11px;font-variant-numeric:tabular-nums}.track{height:8px;border-radius:4px;background:var(--sub);border:1px solid var(--edge);overflow:hidden}.bar{height:100%;background:var(--green);border-radius:3px}.bar.out{background:var(--red)}.empty{text-align:center;color:var(--muted);padding:20px}.note{font-size:11px;color:var(--muted);line-height:1.6}.note summary{cursor:pointer;font-weight:650}.note p{margin-top:8px}.footer{color:var(--muted);font-size:11px;padding-bottom:8px}.mobile-only{display:none}.mobile-nav{display:none}\n@media(max-width:1250px){:host{--nav:218px}.content{padding:18px}.flow-grid{padding:14px;gap:8px}.currency-top{padding:16px}.business-values{grid-template-columns:1fr}.topbar{padding:12px 18px}}\n@media(max-width:1000px){:host{--nav:0px}.layout{display:block}.sidebar{display:none}.mobile-only{display:inline-grid}.content{padding:18px}.business-values{grid-template-columns:1fr 1fr}.mobile-nav{display:flex;gap:6px;overflow:auto;padding:8px 18px;background:var(--surface);border-bottom:1px solid var(--edge)}.mobile-nav a{white-space:nowrap;font-size:12px;font-weight:650;color:var(--muted);padding:7px 9px;border-radius:7px}.mobile-nav a:hover,.mobile-nav a.active{background:var(--blue-soft);color:var(--blue)}}\n@media(max-width:720px){.currency-grid,.business-grid,.two{grid-template-columns:1fr}.content{padding:12px;gap:14px}.page-title h1{font-size:22px}.topbar{padding:10px 12px}.topbar .lock{display:none}.breadcrumb{font-size:11px}.top-actions{gap:5px}.filter-panel{padding:12px}.controls label{max-width:none;min-width:110px}.controls button{flex:1 0 100%;justify-content:center}.panel{padding:14px}.currency-card{padding:0}.balance-value{font-size:29px}.kpi strong{font-size:15px}.flow-grid{padding:13px 14px}.business-card{padding:14px}.section-heading{align-items:flex-start}.section-heading .muted{font-size:11px}th,td{padding:9px 10px}.login{margin:8vh 12px 0}.mobile-nav{padding:7px 12px}}\n@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}\n\n:host{display:block;min-width:0;container-type:inline-size}.content{padding:0!important;max-width:none;margin:0;gap:16px}.page-title h1{font-size:24px}.page-title{padding:0}.consult-links{display:flex;gap:7px;flex-wrap:wrap}.consult-links button{min-height:34px;padding:6px 11px;font-size:12px;color:var(--muted)}.consult-links button:hover{background:var(--sub);color:var(--ink)}.panel{box-shadow:none}.currency-card{box-shadow:none}section[id]{scroll-margin-top:100px}@container(max-width:1000px){.business-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.business-values{grid-template-columns:1fr}.two{grid-template-columns:1fr}.currency-grid{grid-template-columns:1fr}}@container(max-width:650px){.business-grid{grid-template-columns:1fr}.business-values{grid-template-columns:1fr 1fr}.balance-value{font-size:27px}.flow-grid{padding:12px;gap:8px}.kpi strong{font-size:13px}.controls label{max-width:none;min-width:110px}.controls button{flex:1 0 100%}}</style><div class=\"content\"><div class=\"page-title\"><div><h1>Consulta financiera</h1><p class=\"muted\">Resumen de saldos, ingresos y egresos de todos los negocios.</p></div></div>\n<div class=\"consult-links\" aria-label=\"Secciones del informe\"><button type=\"button\" data-consult-section=\"resumen\">Resumen general</button><button type=\"button\" data-consult-section=\"negocios\">Negocios</button><button type=\"button\" data-consult-section=\"cuentas\">Cuentas</button><button type=\"button\" data-consult-section=\"evolucion\">Evolución</button></div><section class=\"panel filter-panel\" aria-label=\"Filtros del informe\"><form id=\"filters\" class=\"controls\"><label>Período<select id=\"period\"><option value=\"1\">Mensual</option><option value=\"2\">Bimestral</option><option value=\"3\">Trimestral</option><option value=\"12\">Anual</option><option value=\"custom\">Personalizado por meses</option></select></label><label id=\"fromWrap\" hidden>Desde<input type=\"month\" id=\"fromMonth\"></label><label>Mes de cierre<input type=\"month\" id=\"toMonth\" required></label><button class=\"primary\" id=\"refresh\" type=\"submit\"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.65\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M20 7v5h-5M4 17v-5h5M5 9a7 7 0 0 1 12-4l3 3M4 16l3 3a7 7 0 0 0 12-4\"/></svg>Actualizar</button></form><p id=\"reportStatus\" class=\"status\" role=\"status\" aria-live=\"polite\"></p><p id=\"rangeLabel\" class=\"muted\"></p></section>\n<div id=\"report\" hidden aria-live=\"polite\"></div><p class=\"footer\">Información financiera privada · Gestor de Alquileres</p></div>";
+      const sb=client;
+const $=id=>shadow.getElementById(id), esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const tz='America/Argentina/Cordoba', names={GARUPA:'La Saladita · Garupá',JARDIN:'VTV · Jardín',OTROS:'Otras cuentas e inversiones'};
+const fmt=(n,c)=>n===null||n===undefined?'—':new Intl.NumberFormat('es-AR',{style:'currency',currency:c,minimumFractionDigits:2,maximumFractionDigits:2,currencyDisplay:'code'}).format(Number(n));
+const today=()=>{const p=new Intl.DateTimeFormat('en-CA',{timeZone:tz,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());return ['year','month','day'].map(k=>p.find(x=>x.type===k).value).join('-')};
+const shift=(s,n)=>{const [y,m]=s.split('-').map(Number),d=new Date(Date.UTC(y,m-1+n,1));return d.toISOString().slice(0,7)};
+const endOf=s=>{const [y,m]=s.split('-').map(Number);return new Date(Date.UTC(y,m,0)).toISOString().slice(0,10)};
+const pretty=s=>String(s).split('-').reverse().join('/');let epoch=0,session=null;
+function tokenRole(s){try{const b=s.access_token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/');return JSON.parse(atob(b.padEnd(Math.ceil(b.length/4)*4,'='))).role}catch{return null}}
+function clearReport(){ $('report').replaceChildren();$('report').hidden=true;$('rangeLabel').textContent='';}
+function initRange(){const m=today().slice(0,7);$('toMonth').max=m;$('fromMonth').max=m;$('toMonth').value=m;$('fromMonth').value=m;$('period').value='1';$('fromWrap').hidden=true;$('fromMonth').required=false;}
+function getRange(){const m=$('toMonth').value, now=today();if(!/^\d{4}-\d{2}$/.test(m)||m>now.slice(0,7))throw Error('Elegí un mes válido, no posterior al actual.');const type=$('period').value;const from=type==='custom'?$('fromMonth').value:shift(m,1-Number(type));if(!/^\d{4}-\d{2}$/.test(from)||from>m||m>shift(from,11))throw Error('Seleccioná hasta 12 meses, en orden cronológico.');return [from+'-01',m===now.slice(0,7)?now:endOf(m)]}
+const kpi=(label,n,c,cls='')=>`<div class="kpi"><div class="small">${esc(label)}</div><strong class="${cls}">${esc(fmt(n,c))}</strong></div>`;
+const row=(name,c,r)=>`<tr><td class="name">${esc(name)}</td><td><span class="currency-pill">${esc(c)}</span></td><td class="num">${esc(fmt(r.ingresos,c))}</td><td class="num">${esc(fmt(r.egresos,c))}</td><td class="num"><strong>${esc(fmt(r.saldo,c))}</strong></td></tr>`;
+function table(rows,totals,heading){return `<div class="scroll"><table><thead><tr><th>${esc(heading)}</th><th>Moneda</th><th class="num">Ingresos</th><th class="num">Egresos</th><th class="num">Saldo de cierre</th></tr></thead><tbody>${rows||'<tr><td colspan="5" class="empty">Sin datos operativos para el período.</td></tr>'}</tbody>${totals?`<tfoot>${totals}</tfoot>`:''}</table></div>`}
+function chart(months,c,start,end){const map=new Map(months.filter(x=>x.moneda===c).map(x=>[x.mes.slice(0,7),x]));const keys=[];for(let m=start.slice(0,7);m<=end.slice(0,7);m=shift(m,1))keys.push(m);const max=Math.max(1,...keys.flatMap(m=>[Number(map.get(m)?.ingresos||0),Number(map.get(m)?.egresos||0)]));return `<section class="panel"><div class="subhead"><h2>Evolución mensual · ${c}</h2><div class="legend"><span><i class="dot"></i>Ingresos</span><span><i class="dot out"></i>Egresos</span></div></div><div class="chart">${keys.map(m=>{const x=map.get(m)||{},i=Number(x.ingresos||0),o=Number(x.egresos||0),bar=(v,out)=>`<div class="barline"><div class="track" aria-hidden="true"><div class="bar ${out?'out':''}" style="width:${Math.max(0,Math.min(100,v/max*100))}%"></div></div><span>${esc(fmt(v,c))}</span></div>`;return `<div class="chart-row"><strong>${esc(m.slice(5)+'/'+m.slice(0,4))}</strong><div>${bar(i,false)}${bar(o,true)}</div></div>`}).join('')}</div></section>`}
+function render(r){
+  const cs=['ARS','USD'], all=r.totales||[], accountRows=r.cuentas||[], business=r.negocios||[], find=c=>all.find(t=>t.moneda===c);
+  const walletIcon="<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.65\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"3\" y=\"5\" width=\"18\" height=\"14\" rx=\"3\"/><path d=\"M3 9h18m-5 5h2\"/></svg>", businessIcon="<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.65\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 21h18M5 21V5l10-2v18m0-12h4v12M9 8h2m-2 4h2m-2 4h2\"/></svg>";
+  let html=`<section id="resumen"><div class="section-heading"><div><h2>Balance general consolidado</h2><p class="muted">Saldos de cierre y flujo del período</p></div><span class="muted">Al ${esc(pretty(r.hasta))}</span></div><div class="currency-grid">`;
+  for(const c of cs){const t=find(c),net=t?Number(t.ingresos)-Number(t.egresos):null;html+=`<article class="panel currency-card"><div class="currency-top"><div><div class="currency-meta"><span class="currency-code">${c}</span>${c==='ARS'?'Pesos argentinos':'Dólares estadounidenses'}</div><div class="balance-label">Saldo consolidado</div><strong class="balance-value">${esc(fmt(t?.saldo,c))}</strong></div><span class="balance-icon">${walletIcon}</span></div><div class="flow-grid">${kpi('Ingresos',t?.ingresos,c,'pos')}${kpi('Egresos',t?.egresos,c,'neg')}${kpi('Flujo neto',net,c,net===null?'':net<0?'neg':'')}</div></article>`}
+  html+=`</div></section><section id="negocios"><div class="section-heading"><div><h2>Totales por negocio</h2><p class="muted">Distribución del saldo consolidado</p></div></div><div class="business-grid">`;
+  for(const [g,name] of Object.entries(names)){const summary=business.filter(x=>x.negocio===g);html+=`<article class="panel business-card"><div class="business-card-head"><span class="balance-icon">${businessIcon}</span><h3>${esc(name)}</h3></div><div class="business-values">${cs.map(c=>`<div><small>Saldo ${c}</small><strong>${esc(fmt(summary.find(x=>x.moneda===c)?.saldo,c))}</strong></div>`).join('')}</div></article>`}
+  html+=`</div><div class="panel">${table(business.map(x=>row(names[x.negocio]||x.negocio,x.moneda,x)).join(''),all.map(x=>row('TOTAL GENERAL',x.moneda,x)).join(''),'Negocio')}</div></section>`;
+  html+=`<section id="cuentas"><div class="section-heading"><div><h2>Detalle de cuentas</h2><p class="muted">Saldos e importes por banco, billetera y negocio</p></div></div><div class="accounts-list">`;
+  for(const [g,name] of Object.entries(names)){const ac=accountRows.filter(x=>x.negocio===g),sum=business.filter(x=>x.negocio===g);html+=`<article class="panel"><div class="subhead"><h3>${esc(name)}</h3><span class="muted">Saldos y totales por cuenta</span></div>${table(ac.map(x=>row(x.nombre,x.moneda,x)).join(''),sum.map(x=>row('SUBTOTAL',x.moneda,x)).join(''),'Cuenta')}</article>`}
+  html+=`</div></section><section id="evolucion"><div class="section-heading"><div><h2>Evolución financiera</h2><p class="muted">Ingresos y egresos por mes</p></div></div><div class="two">${cs.map(c=>chart(r.mensual||[],c,r.desde,r.hasta)).join('')}</div></section><details class="panel note"><summary>Cómo se calculan los saldos</summary><p>Los saldos incluyen las cuentas ocultas agrupadas, sin revelar sus nombres. Las transferencias no se suman como ingresos ni egresos. Los ajustes manuales siguen el criterio del Libro Diario actual. El flujo neto no equivale necesariamente a ganancia.</p><p>El informe utiliza únicamente el Libro Diario operativo y sus saldos de apertura, sin volver a sumar los importes históricos importados del Excel. Los meses anteriores a las aperturas pueden no tener datos operativos.</p></details>`;
+  $('report').innerHTML=html;$('report').hidden=false;$('rangeLabel').textContent='Período: '+pretty(r.desde)+' — '+pretty(r.hasta)+' · Actualizado '+new Intl.DateTimeFormat('es-AR',{timeZone:tz,hour:'2-digit',minute:'2-digit'}).format(new Date());
+}
+async function load(){const current=++epoch;clearReport();$('reportStatus').textContent='';$('refresh').disabled=true;try{if(!session||tokenRole(session)!=='ga_consulta_financiera')throw Error('Acceso no habilitado.');const [p_desde,p_hasta]=getRange();$('reportStatus').textContent='Consultando balance…';const {data,error}=await sb.rpc('ga_consulta_resumen',{p_desde,p_hasta});if(current!==epoch)return;if(error)throw Error(error.code==='42501'?'Tu cuenta no está habilitada para este informe.':'No se pudo obtener el resumen. Volvé a intentar.');if(!data||!Array.isArray(data.totales))throw Error('El resumen no está disponible.');render(data);$('reportStatus').textContent='';}catch(e){if(current===epoch){clearReport();$('reportStatus').textContent=e.message||'Error de consulta.'}}finally{if(current===epoch)$('refresh').disabled=false;}}
+
+      $('filters').addEventListener('submit',e=>{e.preventDefault();load()});
+      $('period').addEventListener('change',()=>{$('fromWrap').hidden=$('period').value!=='custom';$('fromMonth').required=$('period').value==='custom'});
+      shadow.querySelectorAll('[data-consult-section]').forEach(b=>b.addEventListener('click',()=>shadow.getElementById(b.dataset.consultSection)?.scrollIntoView({block:'start',behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})));
+      initRange();
+      return {
+        session(s, first=false){session=s;if(tokenRole(s)!=='ga_consulta_financiera'){epoch++;clearReport();$('reportStatus').textContent='No se pudo validar el rol de consulta. Cerrá sesión y volvé a ingresar.';$('refresh').disabled=false;return}if(first)load()},
+        clear(){epoch++;session=null;clearReport();$('reportStatus').textContent='';$('refresh').disabled=false},
+        refresh(){return load()},
+        error(msg){$('reportStatus').textContent=msg},
+        top(){mount.scrollIntoView({block:'start'})}
+      };
+    }
+    let gaConsultaActive=false,gaConsultaReport=null,gaConsultaUid=null,gaConsultaToken=null;
+    function gaIsConsulta(session){
+      if(!session?.user)return false;
+      let role=null;
+      try{const b=session.access_token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/');role=JSON.parse(atob(b.padEnd(Math.ceil(b.length/4)*4,'='))).role}catch(_){}
+      return role==='ga_consulta_financiera'||String(session.user.app_metadata?.ga_consulta_financiera)==='true';
+    }
+    function gaConsultaLeave(){gaConsultaReport?.clear();$('gaConsultaMount').hidden=true;window.location.reload();}
+    function gaRedirectConsulta(session, initial=false){
+      if(authRecoveryMode)return false;
+      if(!gaIsConsulta(session)){if(gaConsultaActive){gaConsultaLeave();return true}return false}
+      if(!gaConsultaActive&&!initial){window.location.reload();return true}
+      if(gaConsultaActive){
+        if(gaConsultaUid!==session.user.id){gaConsultaLeave();return true}
+        if(gaConsultaToken!==session.access_token){gaConsultaToken=session.access_token;setTimeout(()=>{if(gaConsultaActive&&gaConsultaToken===session.access_token)gaConsultaReport?.session(session,true)},0)}
+        return true;
+      }
       ++gaAuthRevision;
-      gaActiveSessionUid = null;
-      user = null;
-      toggle(false, null);
-      $('loginCard').style.display = 'none';
-      window.location.replace(new URL('./consulta-financiera.html', window.location.href).href);
+      gaConsultaActive=true;gaConsultaUid=session.user.id;gaConsultaToken=session.access_token;
+      gaActiveSessionUid=null;user=null;currentUserRole='CONSULTA_FINANCIERA';currentUserProfile=null;
+      window.currentUserRole=currentUserRole;window.currentUserProfile=null;window.currentUserEmail=session.user.email||null;
+      route='consulta-financiera';
+      document.body.classList.remove('logged-out','ga-booting','role-jefe','role-trabajador','route-hide-top');
+      document.body.classList.add('role-consulta-financiera');document.body.dataset.role=currentUserRole;
+      $('loginCard').style.display='none';$('app').style.display='none';$('topHeader').style.display='flex';
+      $('userInfo').textContent=(session.user.email||'')+' · Consulta';
+      $('gaConsultaMount').hidden=false;
+      gaConsultaReport=gaCreateConsultaReport($('gaConsultaMount'),sb);
+      $('gaConsultaRefresh').onclick=()=>gaConsultaReport?.refresh();
+      $('gaConsultaNav').onclick=()=>{closeSidebarIfMobile();gaConsultaReport?.top()};
+      $('gaConsultaMobileNav').onclick=()=>gaConsultaReport?.top();
+      $('gaConsultaMobileLogout').onclick=()=>logout();
+      hideSplash();
+      setTimeout(()=>{if(gaConsultaActive&&gaConsultaUid===session.user.id&&gaConsultaToken===session.access_token)gaConsultaReport?.session(session,true)},0);
       return true;
     }
 
@@ -8919,6 +8998,12 @@ td:last-child{
     }
 
     async function logout(){
+      if (gaConsultaActive) {
+        gaConsultaReport?.clear();
+        try { const {error}=await sb.auth.signOut({scope:'local'}); if(error)throw error; gaConsultaLeave(); }
+        catch(e){gaConsultaReport?.error('No se pudo cerrar la sesión. Volvé a intentar.');}
+        return;
+      }
       authRecoveryMode = false;
       toggleForgotPassword(false);
       showPasswordRecoveryMode(false);
@@ -18546,6 +18631,7 @@ error = deleteResponse.error;
     let gaAuthRevision = 0;
     function gaQueueAuthEvent(event, session){
       if (event === 'INITIAL_SESSION') return;
+      if (gaConsultaActive) { gaRedirectConsulta(session); return; }
       if (event === 'PASSWORD_RECOVERY') {
         ++gaAuthRevision;
         gaActiveSessionUid = null;
@@ -18632,7 +18718,7 @@ error = deleteResponse.error;
       if ($('pass')) $('pass').addEventListener('keydown', (e) => { if (e.key === 'Enter') login(); });
       const { data, error } = await sb.auth.getSession();
       if (error) throw error;
-      if (gaRedirectConsulta(data.session)) return;
+      if (gaRedirectConsulta(data.session,true)) { sb.auth.onAuthStateChange(gaQueueAuthEvent); return; }
       user = data.session?.user || null;
       if (user) await loadCurrentUserRole(); else resetCurrentUserRole();
       gaActiveSessionUid = user?.id || null;
