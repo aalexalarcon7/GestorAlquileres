@@ -45,7 +45,7 @@
 
           // Guardamos solo preferencias inocuas. No tocamos claves de Supabase/auth para no cerrar sesión.
           Object.keys(localStorage).forEach((key) => {
-            if (KEEP_LOCAL_KEYS.has(key) || key.startsWith('ga_session_policy_v1:')) return;
+            if (KEEP_LOCAL_KEYS.has(key)) return;
             if (key.startsWith('sb-')) return;
             if (key.toLowerCase().includes('supabase')) return;
             if (key.startsWith('ga_')) localStorage.removeItem(key);
@@ -7927,126 +7927,6 @@ body.role-consulta-financiera #gaConsultaMount .ga-consulta-layout{padding-top:0
 
     const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
-// GA_SESSION_POLICY_V1: control local de sesión compartido por todos los roles.
-const gaSessionPolicy = (() => {
-  const IDLE = 30 * 60 * 1000, MAX = 12 * 60 * 60 * 1000, WARN = 2 * 60 * 1000;
-  const PREFIX = 'ga_session_policy_v1:', NOTICE = 'ga_session_policy_notice';
-  let sid = null, locked = false, closing = false, loginIntent = false, dialog = null, previousFocus = null;
-  const read = id => { try { return JSON.parse(localStorage.getItem(PREFIX + id) || 'null'); } catch (_) { return null; } };
-  function write(id, record) {
-    try { localStorage.setItem(PREFIX + id, JSON.stringify(record)); return true; } catch (_) { return false; }
-  }
-  function claims(session) {
-    try { const b = session.access_token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'); return JSON.parse(atob(b.padEnd(Math.ceil(b.length/4)*4,'='))); } catch (_) { return {}; }
-  }
-  function fresh(c, now) {
-    return Array.isArray(c.amr) && c.amr.some(a => ['password','otp','recovery','oauth','magiclink'].includes(a.method) && Number.isFinite(a.timestamp) && now - a.timestamp*1000 >= -5000 && now - a.timestamp*1000 <= 60000);
-  }
-  function valid(r, now) { return r && !r.revoked && Number.isFinite(r.start) && Number.isFinite(r.last) && r.start <= r.last && r.last <= now; }
-  function remaining(r, now) { return Math.min(r.start + MAX, r.last + IDLE) - now; }
-  function hide() {
-    if (!dialog || dialog.hidden) return;
-    dialog.hidden = true;
-    if (previousFocus?.isConnected) previousFocus.focus({preventScroll:true});
-    previousFocus = null;
-  }
-  function show(message, canContinue, expired = false) {
-    if (!dialog) {
-      const style = document.createElement('style');
-      style.textContent = '#gaSessionWarning[hidden]{display:none!important}#gaSessionWarning{position:fixed;inset:0;z-index:2147483647;background:rgba(15,23,42,.66);display:grid;place-items:center;padding:18px;box-sizing:border-box}#gaSessionWarning .ga-session-card{width:min(100%,430px);box-sizing:border-box;background:#fff;color:#172033;border:1px solid #dbe1e8;border-radius:16px;padding:24px;box-shadow:0 20px 60px #0004;font:14px/1.5 system-ui,sans-serif}html[data-theme="dark"] #gaSessionWarning .ga-session-card{background:#18202d;color:#e8edf5;border-color:#354153}#gaSessionWarning h2{margin:0 0 10px;font-size:20px}#gaSessionWarning p{margin:0 0 20px}#gaSessionWarning .ga-session-actions{display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end}#gaSessionWarning button{font:600 14px system-ui;min-height:44px;padding:10px 15px;border:1px solid #94a3b8;background:transparent;color:inherit;border-radius:9px;cursor:pointer}#gaSessionWarning button[data-continue]{background:#2563eb;border-color:#2563eb;color:white}#gaSessionWarning button[hidden]{display:none!important}body.ga-session-locked > :not(#gaSessionWarning):not(script):not(style):not(link){visibility:hidden!important}body.ga-session-locked #gaSessionWarning{visibility:visible!important}';
-      document.head.append(style);
-      dialog = document.createElement('div'); dialog.id = 'gaSessionWarning'; dialog.hidden = true;
-      dialog.setAttribute('role','alertdialog'); dialog.setAttribute('aria-modal','true'); dialog.setAttribute('aria-labelledby','gaSessionTitle'); dialog.setAttribute('aria-describedby','gaSessionText');
-      dialog.innerHTML = '<div class="ga-session-card"><h2 id="gaSessionTitle">Tu sesión está por expirar</h2><p id="gaSessionText"></p><div class="ga-session-actions"><button type="button" data-close>Cerrar sesión</button><button type="button" data-continue>Continuar sesión</button></div></div>';
-      dialog.querySelector('[data-close]').addEventListener('click', () => expire('Sesión cerrada. Volvé a iniciar sesión.'));
-      dialog.querySelector('[data-continue]').addEventListener('click', () => activity(true));
-      dialog.addEventListener('keydown', e => { if(e.key !== 'Tab') return; const buttons = [...dialog.querySelectorAll('button:not([hidden])')]; if(!buttons.length)return; if(e.shiftKey && document.activeElement===buttons[0]){e.preventDefault();buttons.at(-1).focus();} else if(!e.shiftKey && document.activeElement===buttons.at(-1)){e.preventDefault();buttons[0].focus();} });
-      document.body.append(dialog);
-    }
-    const wasHidden = dialog.hidden;
-    dialog.querySelector('h2').textContent = expired ? 'Sesión finalizada' : 'Tu sesión está por expirar';
-    dialog.querySelector('p').textContent = message;
-    const close = dialog.querySelector('[data-close]'), cont = dialog.querySelector('[data-continue]');
-    close.textContent = expired ? 'Reintentar cierre' : 'Cerrar sesión'; close.disabled = closing;
-    cont.hidden = !canContinue;
-    if(wasHidden) { previousFocus = document.activeElement; dialog.hidden = false; (canContinue ? cont : close).focus(); }
-  }
-  function expire(message) {
-    if (!sid || closing) return;
-    const target = sid; locked = true; closing = true;
-    const r = read(target) || {}; write(target, {...r, revoked:true});
-    document.body.classList.add('ga-session-locked');
-    try { gaConsultaReport?.clear(); } catch (_) {}
-    try { ++gaAuthRevision; } catch (_) {}
-    show('Cerrando la sesión por seguridad…', false, true);
-    try { sessionStorage.setItem(NOTICE, message); } catch (_) {}
-    // Nunca llamar a métodos async de Auth dentro de onAuthStateChange.
-    setTimeout(async () => {
-      try {
-        const {data,error:checkError} = await sb.auth.getSession();
-        if(checkError) throw checkError;
-        if(data?.session && (claims(data.session).session_id === target || target === '__invalid__')) {
-          const {error} = await sb.auth.signOut({scope:'local'});
-          if(error) throw error;
-        }
-        window.location.reload();
-      } catch (_) {
-        closing = false;
-        show('La sesión está bloqueada. No se pudo confirmar el cierre con Supabase. Reconectate y reintentá.', false, true);
-      }
-    },0);
-  }
-  function tick() {
-    if(!sid || locked) return !locked;
-    const now = Date.now(), r = read(sid);
-    if(!valid(r,now) || remaining(r,now) <= 0) { expire('Tu sesión expiró por seguridad. Volvé a iniciar sesión.'); return false; }
-    const left = remaining(r,now);
-    if(left <= WARN && !document.hidden) {
-      const maxSoon = r.start + MAX - now <= WARN;
-      const seconds = Math.ceil(left/1000), mm = Math.floor(seconds/60), ss = String(seconds%60).padStart(2,'0');
-      show((maxSoon ? 'Alcanzaste el límite de 12 horas. Deberás volver a ingresar en ' : 'Por inactividad, tu sesión se cerrará en ') + mm + ':' + ss + '.', !maxSoon);
-    } else if(left > WARN) hide();
-    return true;
-  }
-  function activity(explicit = false) {
-    if(!sid || locked || document.hidden || !tick()) return;
-    // Mientras el aviso está visible, se exige confirmación expresa.
-    if(dialog && !dialog.hidden && !explicit) return;
-    const now = Date.now(), r = read(sid);
-    if(!valid(r,now) || remaining(r,now)<=0) { tick(); return; }
-    if(explicit || now-r.last >= 1000) {
-      if(!write(sid,{...r,last:now})) { expire('No se pudo mantener la sesión de forma segura.'); return; }
-    }
-    tick();
-  }
-  function accept(session, event = '') {
-    if (!session?.user) { if(!locked){sid=null;hide();} return !locked; }
-    const c = claims(session), next = c.session_id;
-    if(typeof next !== 'string' || !/^[a-f0-9-]{36}$/i.test(next)) {
-      // No admitir un token sin identificador de sesión.
-      sid = '__invalid__'; expire('No se pudo identificar la sesión. Volvé a ingresar.'); return false;
-    }
-    if(locked) return false;
-    sid = next;
-    const now = Date.now(); let r = read(sid);
-    if(!r && (loginIntent || event === 'PASSWORD_RECOVERY' || fresh(c,now))) {
-      const authTimes = (Array.isArray(c.amr)?c.amr:[]).map(a=>a.timestamp*1000).filter(t=>Number.isFinite(t)&&t>0&&t<=now);
-      const start = authTimes.length ? Math.min(...authTimes) : now;
-      r = {start,last:now}; if(!write(sid,r)) r=null;
-    }
-    if(!valid(r,now)) { expire('Por seguridad, necesitás iniciar sesión nuevamente.'); return false; }
-    return tick();
-  }
-  for(const event of ['pointerdown','keydown','wheel','touchstart','input']) {
-    window.addEventListener(event,e=>{if(e.isTrusted)activity(false);},{capture:true,passive:true});
-  }
-  // Volver al navegador nunca cuenta como actividad antes de verificar el vencimiento.
-  for(const event of ['focus','pageshow','online']) window.addEventListener(event,tick,true);
-  document.addEventListener('visibilitychange',tick,true);
-  window.addEventListener('storage',e=>{if(sid && (e.key===PREFIX+sid || e.key===null))tick();});
-  setInterval(tick,1000);
-  return {accept, beginLogin(){loginIntent=true;}, endLogin(){loginIntent=false;}, notice(){try{const msg=sessionStorage.getItem(NOTICE);sessionStorage.removeItem(NOTICE);return msg;}catch(_){return null;}}};
-})();
 
 
     const LOGIN_REMEMBER_KEY = 'ga_login_email_v2';
@@ -9138,11 +9018,7 @@ async function load(){const current=++epoch;clearReport();$('reportStatus').text
           return;
         }
         persistRememberedEmail();
-        gaSessionPolicy.beginLogin();
-        let error;
-        try { const result = await sb.auth.signInWithPassword({ email, password }); error = result.error;
-          if (!error && !gaSessionPolicy.accept(result.data?.session, 'SIGNED_IN')) return;
-        } finally { gaSessionPolicy.endLogin(); }
+        const { error } = await sb.auth.signInWithPassword({ email, password });
         if (error) setLoginMessage(error.message, 'error');
       } catch (e){
         setLoginMessage(String(e?.message || e), 'error');
@@ -9187,7 +9063,6 @@ async function load(){const current=++epoch;clearReport();$('reportStatus').text
         setLoginMessage('Contraseña actualizada. Ya podés seguir usando el sistema.', 'success');
         const { data, error: sessionError } = await sb.auth.getSession();
         if (sessionError) throw sessionError;
-        if (!gaSessionPolicy.accept(data.session)) return;
         if (gaRedirectConsulta(data.session)) return;
         user = data.session?.user || null;
         if (user) await loadCurrentUserRole(); else resetCurrentUserRole();
@@ -11009,7 +10884,6 @@ async function recoverAppAfterTabWake(reason = 'tab-wake'){
     const { data, error } = await sb.auth.getSession();
     if (error) throw error;
     const session = data?.session;
-    if (!gaSessionPolicy.accept(session)) return;
     if (gaRedirectConsulta(session)) return;
     if (!session?.user) {
       if (user) gaQueueAuthEvent('SIGNED_OUT', null);
@@ -18829,7 +18703,6 @@ error = deleteResponse.error;
     let gaAuthQueue = Promise.resolve();
     let gaAuthRevision = 0;
     function gaQueueAuthEvent(event, session){
-      if (!gaSessionPolicy.accept(session,event)) return;
       if (event === 'INITIAL_SESSION') return;
       if (gaConsultaActive) { gaRedirectConsulta(session); return; }
       if (event === 'PASSWORD_RECOVERY') {
@@ -18869,7 +18742,6 @@ error = deleteResponse.error;
           // An event can be superseded while waiting in the queue.
           const check = await sb.auth.getSession();
           if (revision !== gaAuthRevision || check.error || check.data?.session?.user?.id !== next.id) return;
-          if (!gaSessionPolicy.accept(check.data.session)) return;
           if (gaActiveSessionUid === next.id && user?.id === next.id) { toggle(true, user); return; }
           if (gaRedirectConsulta(check.data.session)) return;
           user = check.data.session.user;
@@ -18919,14 +18791,12 @@ error = deleteResponse.error;
       if ($('pass')) $('pass').addEventListener('keydown', (e) => { if (e.key === 'Enter') login(); });
       const { data, error } = await sb.auth.getSession();
       if (error) throw error;
-      if (!gaSessionPolicy.accept(data.session)) { hideSplash(); return; }
       if (gaRedirectConsulta(data.session,true)) { sb.auth.onAuthStateChange(gaQueueAuthEvent); return; }
       user = data.session?.user || null;
       if (user) await loadCurrentUserRole(); else resetCurrentUserRole();
       gaActiveSessionUid = user?.id || null;
       sb.auth.onAuthStateChange(gaQueueAuthEvent);
       toggle(!!user, user);
-      if (!user) { const notice = gaSessionPolicy.notice(); if (notice) setLoginMessage(notice); }
       applyRoleUI();
       if (user){
         await gaRestoreSavedRoute();
