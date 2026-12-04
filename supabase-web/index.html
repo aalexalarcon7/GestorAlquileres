@@ -6630,6 +6630,18 @@ body.nav-collapsed #appSidebar .ga-nav-actions .theme-toggle-sidebar{display:inl
  #appSidebar #sidebarToggleIcon .ga-collapse-mobile{display:block}
 }
 </style>
+
+<style id="gaConsultaHideTopbarV1">
+/* Consulta financiera: ocultar la topbar global del Gestor y compactar el layout */
+body.role-consulta-financiera #topHeader{display:none!important;}
+body.role-consulta-financiera .main{padding-top:18px!important;}
+body.role-consulta-financiera #gaConsultaMount{padding-top:0!important;}
+body.role-consulta-financiera #gaConsultaMount .ga-consulta-shell,
+body.role-consulta-financiera #gaConsultaMount .ga-consulta-layout{padding-top:0!important;margin-top:0!important;}
+@media(max-width:1100px){
+  body.role-consulta-financiera .main{padding-top:14px!important;}
+}
+</style>
 </head>
 <body class="ga-booting">
 <!-- SPLASH -->
