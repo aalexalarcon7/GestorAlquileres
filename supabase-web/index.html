@@ -79,16 +79,10 @@
     })();
   
 
-    (function () {
-      try {
-        const saved = localStorage.getItem('ga_theme');
-        const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-        const theme = saved || (prefersDark ? 'dark' : 'light');
-        document.documentElement.setAttribute('data-theme', theme);
-      } catch (e) {
-        document.documentElement.setAttribute('data-theme', 'light');
-      }
-    })();
+    // gaLightOnlyV1: modo claro obligatorio, independiente del sistema operativo.
+    document.documentElement.setAttribute('data-theme', 'light');
+    document.documentElement.style.colorScheme = 'light';
+    try { localStorage.removeItem('ga_theme'); } catch (_) {}
   
 async function activarEmpleado(id){
   const {error}=await sb.from('empleados').update({
@@ -6614,7 +6608,7 @@ body.nav-collapsed #appSidebar .sb-footer .btn span{display:none}
 #appSidebar #sidebarToggleIcon svg{width:19px;height:19px;display:block}
 #appSidebar #sidebarToggleIcon .ga-collapse-arrow{transform-origin:12px 12px}
 #appSidebar #sidebarToggleIcon .ga-collapse-mobile{display:none}
-#appSidebar .ga-nav-actions{display:grid;grid-template-columns:minmax(0,1fr) 41px;gap:7px;align-items:center;width:100%;min-width:0}
+#appSidebar .ga-nav-actions{display:grid;grid-template-columns:minmax(0,1fr);gap:7px;align-items:center;width:100%;min-width:0}
 #appSidebar .ga-nav-actions .btn{min-width:0;white-space:nowrap;font-size:12px;padding-inline:8px}
 #appSidebar .ga-nav-actions .theme-toggle-sidebar{display:inline-flex;align-items:center;justify-content:center;width:41px;min-width:41px;height:41px;min-height:41px;padding:0;border-radius:9px;border:1px solid var(--ga-nav-border);background:transparent!important;color:var(--ga-nav-muted);box-shadow:none!important;transform:none!important}
 #appSidebar .ga-nav-actions .theme-toggle-sidebar:hover{background:var(--ga-nav-hover)!important;color:var(--text)}
@@ -6687,9 +6681,7 @@ body.role-consulta-financiera #gaConsultaMount .ga-consulta-layout{padding-top:0
 
       <div class="sb-footer">
         <div class="ga-nav-profile"><div class="ga-nav-avatar" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.5"/><path d="M5 20v-2a7 7 0 0 1 14 0v2"/></svg></div><div class="ga-nav-profile-copy"><div class="ga-nav-profile-role"></div><div class="sb-subtitle" id="userInfo">—</div></div></div>
-        <div class="ga-nav-actions"><button class="btn danger" type="button" onclick="logout()" aria-label="Cerrar sesión" title="Cerrar sesión"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 17l5-5-5-5m5 5H3m10-9h5a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3h-5"/></svg><span>Cerrar sesión</span></button><button class="icon-btn theme-toggle-sidebar" type="button" onclick="toggleTheme()" aria-label="Cambiar tema" title="Cambiar tema">
-            <span id="themeFabIcon" class="ui-icon" data-ui-icon="moon"></span>
-          </button></div>
+        <div class="ga-nav-actions"><button class="btn danger" type="button" onclick="logout()" aria-label="Cerrar sesión" title="Cerrar sesión"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 17l5-5-5-5m5 5H3m10-9h5a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3h-5"/></svg><span>Cerrar sesión</span></button></div>
       </div>
     </aside>
 
@@ -8408,7 +8400,7 @@ const gaSessionPolicy = (() => {
           observaciones: ''
         },
         apariencia: {
-          tema: document.documentElement.getAttribute('data-theme') || 'light',
+          tema: 'light',
           acento: 'azul',
           compacta: false
         },
@@ -8438,7 +8430,7 @@ const gaSessionPolicy = (() => {
       const next = raw && typeof raw === 'object' ? raw : {};
       const medios = { ...def.pagos.medios, ...(next.pagos?.medios || {}) };
       if (!Object.values(medios).some(Boolean)) medios.EFECTIVO = true;
-      const tema = String(next.apariencia?.tema || def.apariencia.tema).toLowerCase() === 'dark' ? 'dark' : 'light';
+      const tema = 'light';
       const acento = ACCENT_PALETTES[String(next.apariencia?.acento || def.apariencia.acento)] ? String(next.apariencia?.acento || def.apariencia.acento) : def.apariencia.acento;
       return {
         negocio: {
@@ -8716,7 +8708,7 @@ const gaSessionPolicy = (() => {
     }
 
     function applyAccentPalette(accentName){
-      const theme = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+      const theme = 'light';
       const palette = ACCENT_PALETTES[accentName] || ACCENT_PALETTES.azul;
       const tone = palette[theme];
       const root = document.documentElement.style;
@@ -8818,38 +8810,15 @@ const gaSessionPolicy = (() => {
       return confirm(message);
     }
 
-    function getPreferredTheme(){
-      try{
-        const saved = localStorage.getItem(THEME_KEY);
-        if (saved === 'light' || saved === 'dark') return saved;
-      } catch (e){}
-      return (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
-    }
-
-    function syncThemeToggleUI(){
-      const theme = document.documentElement.getAttribute('data-theme') || 'light';
-      const label = $('themeFabLabel');
-      const icon = $('themeFabIcon');
-      if (label) label.textContent = theme === 'dark' ? 'Modo claro' : 'Modo oscuro';
-      if (icon) { icon.setAttribute('data-ui-icon', theme === 'dark' ? 'sun' : 'moon'); icon.removeAttribute('data-ui-hydrated'); window.hydrateUiIcons?.(icon.parentNode || document); }
-    }
-
-    function applyTheme(theme){
-      const next = theme === 'dark' ? 'dark' : 'light';
-      document.documentElement.setAttribute('data-theme', next);
-      try { localStorage.setItem(THEME_KEY, next); } catch (e){}
+    function applyTheme(){
+      document.documentElement.setAttribute('data-theme', 'light');
+      document.documentElement.style.colorScheme = 'light';
+      try { localStorage.removeItem(THEME_KEY); } catch (_) {}
       if (appSettings?.apariencia){
-        appSettings.apariencia.tema = next;
+        appSettings.apariencia.tema = 'light';
         persistAppSettings();
       }
-      syncThemeToggleUI();
       if (appSettings?.apariencia?.acento) applyAccentPalette(appSettings.apariencia.acento);
-    }
-
-    function toggleTheme(){
-      const current = document.documentElement.getAttribute('data-theme') || getPreferredTheme();
-      applyTheme(current === 'dark' ? 'light' : 'dark');
-      if (route === 'config') renderConfigPage();
     }
 
     function today(){ const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
@@ -18522,7 +18491,7 @@ error = deleteResponse.error;
               </div>
               <div class="config-stat">
                 <div class="eyebrow">Apariencia</div>
-                <div class="value">${s.apariencia.tema === 'dark' ? 'Oscuro' : 'Claro'}</div>
+                <div class="value">Claro</div>
                 <div class="sub">Acento ${escapeHtml(s.apariencia.acento)}${s.apariencia.compacta ? ' · Compacta' : ''}</div>
               </div>
               <div class="config-stat">
@@ -18648,21 +18617,13 @@ error = deleteResponse.error;
                   </div>
                   <div class="config-inline-badges">
                     <span class="badge b-warn">UI</span>
-                    <span class="badge b-ok">Tema ${s.apariencia.tema === 'dark' ? 'Oscuro' : 'Claro'}</span>
+                    <span class="badge b-ok">Tema claro</span>
                   </div>
                 </div>
-                <input type="hidden" id="cfgTema" value="${escapeAttr(s.apariencia.tema)}">
                 <input type="hidden" id="cfgAcento" value="${escapeAttr(s.apariencia.acento)}">
                 <div class="config-stack">
                   <div class="config-panel-surface">
                     <div class="field-grid">
-                      <div class="setting-field">
-                        <label>Tema</label>
-                        <div class="choice-group" data-target="cfgTema">
-                          <button type="button" class="choice-pill ${s.apariencia.tema === 'light' ? 'active' : ''}" data-value="light" onclick="setChoiceValue('cfgTema','light')">Claro</button>
-                          <button type="button" class="choice-pill ${s.apariencia.tema === 'dark' ? 'active' : ''}" data-value="dark" onclick="setChoiceValue('cfgTema','dark')">Oscuro</button>
-                        </div>
-                      </div>
                       <div class="setting-field">
                         <label>Color principal</label>
                         <div class="choice-group" data-target="cfgAcento">
@@ -18775,7 +18736,7 @@ error = deleteResponse.error;
           observaciones: $('cfgObsDocs')?.value || ''
         },
         apariencia: {
-          tema: $('cfgTema')?.value || 'light',
+          tema: 'light',
           acento: $('cfgAcento')?.value || 'azul',
           compacta: !!$('cfgCompacta')?.checked
         },
@@ -18976,19 +18937,7 @@ error = deleteResponse.error;
     }
 
 
-    if (window.matchMedia) {
-      const media = window.matchMedia('(prefers-color-scheme: dark)');
-      const onThemeChange = () => {
-        try{
-          const saved = localStorage.getItem(THEME_KEY);
-          if (!saved) {
-            applyTheme(media.matches ? 'dark' : 'light');
-          }
-        } catch (e){}
-      };
-      if (typeof media.addEventListener === 'function') media.addEventListener('change', onThemeChange);
-      else if (typeof media.addListener === 'function') media.addListener(onThemeChange);
-    }
+    // El tema del sistema operativo no modifica la apariencia del Gestor.
 
 
     // =====================================================
