@@ -24176,5 +24176,29 @@ body :is(h1,h2):is([style*="font-weight:650" i],[style*="font-weight: 650" i],[s
 
 }
 </style>
+
+<style id="gaSidebarViewportV1">
+/* El scroll sigue siendo el de la página; el menú permanece fijo al viewport. */
+@media screen and (min-width:1101px){
+  body:not(.logged-out) .shell{--ga-fixed-sidebar-width:248px;grid-template-columns:var(--ga-fixed-sidebar-width) minmax(0,1fr)!important}
+  body:not(.logged-out).nav-collapsed .shell{--ga-fixed-sidebar-width:80px;grid-template-columns:var(--ga-fixed-sidebar-width) minmax(0,1fr)!important}
+  body:not(.logged-out) .shell > #appSidebar{
+    position:fixed!important;inset:0 auto 0 0!important;
+    width:var(--ga-fixed-sidebar-width)!important;max-width:none!important;
+    height:100vh!important;height:100dvh!important;max-height:100dvh!important;
+    min-height:0!important;margin:0!important;box-sizing:border-box!important;
+    transform:none!important;overflow:hidden!important;z-index:30;
+  }
+  body:not(.logged-out) .shell > main.main{grid-column:2!important;grid-row:1!important;min-width:0!important;width:100%;box-sizing:border-box}
+  body:not(.logged-out) #appSidebar .sb-nav{min-height:0;flex:1 1 auto;overflow-y:auto!important;overscroll-behavior-y:contain}
+  body:not(.logged-out) #appSidebar .sidebar-head,body:not(.logged-out) #appSidebar .sb-footer{flex:0 0 auto}
+  /* En ventanas bajas, liberar espacio para que las opciones sigan accesibles. */
+  @media (max-height:520px){
+    body:not(.logged-out) #appSidebar{padding-block:10px!important;gap:8px!important}
+    body:not(.logged-out) #appSidebar .sb-footer{gap:6px}
+    body:not(.logged-out) #appSidebar .ga-nav-profile{padding-top:8px}
+  }
+}
+</style>
 </body>
 </html>
