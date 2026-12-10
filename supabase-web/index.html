@@ -6457,6 +6457,7 @@ td:last-child{
   <link rel="stylesheet" href="./libro-diario-negocios.css?v=20261126-6">
   <link rel="stylesheet" href="./libro-diario-historico.css?v=20261117-3">
   <link rel="stylesheet" href="./libro-diario-conciliacion.css?v=20261125-4">
+  <link rel="stylesheet" href="./analisis-financiero.css?v=20261210-1">
 <style id="gaConsultaIntegratedStyles">
 .ga-consulta-native{display:none!important}#gaConsultaMount[hidden]{display:none!important}
 body.role-consulta-financiera #app,body.role-consulta-financiera #loginCard,body.role-consulta-financiera #appSidebar .sb-nav>:not(.ga-consulta-native),body.role-consulta-financiera .mobile-bottom-nav>:not(.ga-consulta-native),body.role-consulta-financiera #topHeader .search,body.role-consulta-financiera #topHeader .top-actions>:not(.ga-consulta-native){display:none!important}
@@ -17681,7 +17682,7 @@ error = deleteResponse.error;
           `<section class="card balance-chart-card" aria-label="Porcentaje de cobranza">`+
           `<h3>% de cobranza</h3><p>Cobrado / facturado por mes · sin facturación, sin porcentaje.</p>`+
           `<div class="balance-chart-canvas"><canvas id="balRealChartPorcentaje" role="img" aria-label="Porcentaje mensual de cuotas cobradas sobre lo facturado"></canvas></div></section>`+
-          `</div><p id="balanceRealGraficosAviso" class="balance-live-note" aria-live="polite"></p>`+
+          `</div><p id="balanceRealGraficosAviso" class="balance-live-note" aria-live="polite"></p><div id="balanceRealProyeccion" class="balance-live-section"></div>`+
           `<div class="balance-live-section"><div class="balance-live-title"><h3>Meses incobrables</h3>`+
           `<span class="muted">${cl.cuotas_incobrables_total||0} clasificados</span></div>`+
           (gaLista.length?`<div class="tableWrap balance-live-table"><table class="balance-table"><thead><tr>`+
@@ -17694,6 +17695,7 @@ error = deleteResponse.error;
           `</div>`+
           `<p class="balance-live-note">El cobrado se asigna al mes de la cuota, aunque el pago se haya recibido en otra fecha. Los incobrables se informan por separado.</p>`;
         renderBalanceRealCharts(rows);
+        window.gaProyeccionAnual?.render(year);
       }catch(e){
         if(seq!==balanceRealState.renderSeq)return;
         destroyBalanceRealCharts();
@@ -23782,6 +23784,7 @@ async function cargarProximosPagosEmpleados(empleados,pagos){
   <script src="./libro-diario.js?v=20261202-accounts-v1"></script>
   <script src="./libro-diario-historico.js?v=20261117-3"></script>
   <script src="./libro-diario-conciliacion.js?v=20261125-4"></script>
+  <script src="./analisis-financiero.js?v=20261210-1"></script>
 <!-- GA_UI_UNIFICADA_V1 -->
 <link rel="stylesheet" href="./gestor-ui-unificada.css?v=1">
 <script src="./gestor-ui-unificada.js?v=1"></script>
