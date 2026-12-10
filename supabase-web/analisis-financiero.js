@@ -231,11 +231,12 @@
   const monSelect = id => `<select id="${id}"><option value="ARS">Pesos (ARS)</option><option value="USD">Dólares (USD)</option></select>`;
   const field = (label, control, cls = '') => `<div class="ld-field ${cls}"><label>${label}</label>${control}</div>`;
 
+  // Tarjeta con el mismo lenguaje visual que el Libro Diario (.ld-card + .ld-card-title).
+  const epCard = (title, sub, body, extra = '', cls = '', titleId = '') => `<section class="ld-card ep-card ${cls}"><div class="ld-card-title"><div><h2${titleId ? ` id="${titleId}"` : ''}>${title}</h2>${sub ? `<div class="ld-muted"${titleId ? ` id="${titleId.replace('Title', 'Sub')}"` : ''}>${sub}</div>` : ''}</div>${extra}</div>${body}</section>`;
   function evoMarkup() {
     const t = today();
     return `
-      <div class="ld-card-title"><div><h2>Evolución patrimonial</h2><div class="ld-muted">Saldos reconstruidos desde los movimientos registrados. Sin saldo inicial registrado no se muestran valores.</div></div><span class="af-pill">Pesos y dólares por separado</span></div>
-      <div class="af-filters">
+      <div class="ld-period af-filters">
         ${field('Agrupación', groupSelect('afEvoGroup', 'SEMANA'))}
         ${field('Rango', rangeSelect('afEvoRange', 'all'))}
         ${field('Desde', `<input type="date" id="afEvoFrom" value="${addDays(t, -27)}">`, 'af-custom')}
@@ -246,22 +247,24 @@
       </div>
       <div id="afEvoAlert" class="ld-alert" hidden></div>
       <div class="af-kpis" id="afEvoKpis"></div>
-      <div class="af-chart-box"><canvas id="afEvoLine" role="img" aria-label="Evolución del saldo total por período"></canvas></div>
-      <div class="ld-table-scroll"><table class="af-table"><thead><tr><th>Período</th><th class="right">Saldo inicial</th><th class="right">Ingresos</th><th class="right">Egresos</th><th class="right">Transf. netas</th><th class="right">Aperturas</th><th class="right">Saldo final</th><th class="right">Variación</th><th class="right">%</th></tr></thead><tbody id="afEvoBody"></tbody></table></div>
-      <div class="af-split">
-        <section><h3>Comparar dos fechas</h3>
-          <div class="af-filters af-compact">${field('Fecha A', `<input type="date" id="afCmpA" value="${addDays(t, -7)}">`)}${field('Fecha B', `<input type="date" id="afCmpB" value="${t}">`)}<button type="button" class="ld-btn" id="afCmpBtn">Comparar</button></div>
-          <div id="afCmpOut" class="af-cmp" aria-live="polite"></div></section>
-        <section><h3>Saldos por cuenta y negocio</h3><div class="ld-muted" id="afCtaSub"></div>
-          <div class="ld-table-scroll"><table class="af-table"><thead><tr><th>Negocio</th><th>Cuenta</th><th class="right">Hace 7 días</th><th class="right">Saldo</th><th class="right">Variación</th></tr></thead><tbody id="afCtaBody"></tbody></table></div></section>
-      </div>
-      <p class="ld-muted af-note">Las transferencias entre cuentas incluidas en el filtro no son ingresos ni egresos. "Transf. netas" son traspasos con cuentas fuera del filtro. "Aperturas" son saldos iniciales de cuentas que empiezan en ese período. Las cuentas ocultas se incluyen, igual que en el consolidado.</p>`;
+      ${epCard('Evolución del saldo', 'Saldos reconstruidos desde los movimientos registrados. Sin saldo inicial registrado no se muestran valores.',
+        '<div class="af-chart-box af-chart-main"><canvas id="afEvoLine" role="img" aria-label="Evolución del saldo total por período"></canvas></div>', '<span class="af-pill">Pesos y dólares por separado</span>')}
+      ${epCard('Detalle por período', 'Saldo inicial, movimientos y saldo final de cada período, del más reciente al más antiguo.',
+        `<div class="ld-table-scroll"><table class="af-table"><thead><tr><th>Período</th><th class="right">Saldo inicial</th><th class="right">Ingresos</th><th class="right">Egresos</th><th class="right">Transf. netas</th><th class="right">Aperturas</th><th class="right">Saldo final</th><th class="right">Variación</th><th class="right">%</th></tr></thead><tbody id="afEvoBody"></tbody></table></div>
+        <p class="ld-muted af-note">Las transferencias entre cuentas incluidas en el filtro no son ingresos ni egresos. "Transf. netas" son traspasos con cuentas fuera del filtro. "Aperturas" son saldos iniciales de cuentas que empiezan en ese período. Las cuentas ocultas se incluyen, igual que en el consolidado.</p>`)}
+      <div class="ep-duo">
+        ${epCard('Comparar dos fechas', 'Saldo total entre dos días y su variación.',
+          `<div class="af-filters af-compact">${field('Fecha A', `<input type="date" id="afCmpA" value="${addDays(t, -7)}">`)}${field('Fecha B', `<input type="date" id="afCmpB" value="${t}">`)}<button type="button" class="ld-btn ld-primary" id="afCmpBtn">Comparar</button></div>
+          <div id="afCmpOut" class="af-cmp" aria-live="polite"></div>`)}
+        ${epCard('Saldos por cuenta y negocio', '<span id="afCtaSub"></span>',
+          '<div class="ld-table-scroll"><table class="af-table"><thead><tr><th>Negocio</th><th>Cuenta</th><th class="right">Hace 7 días</th><th class="right">Saldo</th><th class="right">Variación</th></tr></thead><tbody id="afCtaBody"></tbody></table></div>')}
+      </div>`;
   }
   function histMarkup() {
     return `
-      <div class="ld-card-title"><div><h2>Histórico de efectivo</h2><div class="ld-muted">Cajas de efectivo con historial del Excel conciliado, continuado con el Libro Diario.</div></div><span class="af-pill af-pill-hist">Solo efectivo · no es el consolidado</span></div>
-      <div class="af-hist-note" id="afHistNote">Cargando vínculos…</div>
-      <div class="af-filters">
+      <section class="ld-card ep-card af-hist"><div class="ld-card-title"><div><h2>Histórico de efectivo</h2><div class="ld-muted">Cajas de efectivo con historial del Excel conciliado, continuado con el Libro Diario.</div></div><span class="af-pill af-pill-hist">Solo efectivo · no es el consolidado</span></div>
+        <div class="af-hist-note" id="afHistNote">Cargando vínculos…</div></section>
+      <div class="ld-period af-filters">
         ${field('Caja', '<select id="afHistNeg"><option value="">Todas (Garupá + Jardín)</option><option value="GARUPA">Garupá</option><option value="JARDIN">Jardín</option></select>')}
         ${field('Agrupación', groupSelect('afHistGroup', 'MES'))}
         ${field('Rango', rangeSelect('afHistRange', 'all'))}
@@ -270,16 +273,16 @@
       </div>
       <div id="afHistAlert" class="ld-alert" hidden></div>
       <div class="af-kpis" id="afHistKpis"></div>
-      <div class="af-chart-box"><canvas id="afHistLine" role="img" aria-label="Saldo de efectivo: histórico del Excel y Libro Diario"></canvas></div>
-      <div class="ld-table-scroll"><table class="af-table"><thead><tr><th>Período</th><th>Origen</th><th class="right">Saldo inicial</th><th class="right">Ingresos</th><th class="right">Egresos</th><th class="right">Traspasos</th><th class="right">Saldo final</th></tr></thead><tbody id="afHistBody"></tbody></table></div>
-      <h3 class="af-h3">Partidas de conciliación del Excel</h3>
-      <p class="ld-muted">Tratamiento de filas puntuales con su evidencia. No modifican el Excel ni el Libro Diario.</p>
-      <div class="ld-table-scroll"><table class="af-table"><thead><tr><th>Fecha</th><th>Caja</th><th>Fila</th><th>Tratamiento</th><th class="right">Importe</th><th>En el cálculo</th><th>Evidencia</th></tr></thead><tbody id="afHistPart"></tbody></table></div>`;
+      ${epCard('Saldo de efectivo', 'Tramo punteado: histórico del Excel. Línea continua: Libro Diario.',
+        '<div class="af-chart-box af-chart-main"><canvas id="afHistLine" role="img" aria-label="Saldo de efectivo: histórico del Excel y Libro Diario"></canvas></div>')}
+      ${epCard('Detalle por período', 'Origen de cada período, flujos y saldo de cierre.',
+        '<div class="ld-table-scroll"><table class="af-table"><thead><tr><th>Período</th><th>Origen</th><th class="right">Saldo inicial</th><th class="right">Ingresos</th><th class="right">Egresos</th><th class="right">Traspasos</th><th class="right">Saldo final</th></tr></thead><tbody id="afHistBody"></tbody></table></div>')}
+      ${epCard('Partidas de conciliación del Excel', 'Tratamiento de filas puntuales con su evidencia. No modifican el Excel ni el Libro Diario.',
+        '<div class="ld-table-scroll"><table class="af-table"><thead><tr><th>Fecha</th><th>Caja</th><th>Fila</th><th>Tratamiento</th><th class="right">Importe</th><th>En el cálculo</th><th>Evidencia</th></tr></thead><tbody id="afHistPart"></tbody></table></div>')}`;
   }
   function chartsMarkup() {
     return `
-      <div class="ld-card-title"><div><h2>Gráficos de evolución financiera</h2><div class="ld-muted">Ingresos, egresos y resultado por período. Pasá el cursor para ver valores exactos.</div></div></div>
-      <div class="af-filters">
+      <div class="ld-period af-filters">
         ${field('Fuente', '<select id="afChSrc"><option value="LD">Libro Diario</option><option value="GESTOR">Alquileres (caja del Gestor)</option></select>')}
         ${field('Agrupación', groupSelect('afChGroup', 'SEMANA'))}
         ${field('Rango', rangeSelect('afChRange', 'all'))}
@@ -291,15 +294,14 @@
       <div id="afChAlert" class="ld-alert" hidden></div>
       <div class="af-kpis" id="afChKpis"></div>
       <div class="af-grid">
-        <section class="af-panel"><h3>Ingresos y egresos</h3><p class="ld-muted">Tendencia por período. Sin transferencias propias.</p><div class="af-chart-box"><canvas id="afChLine" role="img" aria-label="Ingresos y egresos por período"></canvas></div></section>
-        <section class="af-panel"><h3>Resultado neto por período</h3><p class="ld-muted">Ingresos − egresos. Azul: positivo · rojo: negativo.</p><div class="af-chart-box"><canvas id="afChNet" role="img" aria-label="Resultado neto por período"></canvas></div></section>
-        <section class="af-panel"><h3 id="afChAcumTitle">Saldo acumulado</h3><p class="ld-muted" id="afChAcumSub"></p><div class="af-chart-box"><canvas id="afChAcum" role="img" aria-label="Evolución acumulada"></canvas></div></section>
-        <section class="af-panel"><h3>Gastos por categoría</h3><p class="ld-muted">Distribución de egresos del rango seleccionado.</p><div class="af-chart-box af-chart-tall"><canvas id="afChCat" role="img" aria-label="Distribución de gastos por categoría"></canvas></div></section>
-        <section class="af-panel af-wide" id="afChNegPanel"><h3>Comparación entre negocios</h3><p class="ld-muted">Ingresos y egresos del rango, por negocio.</p><div class="af-chart-box"><canvas id="afChNegChart" role="img" aria-label="Ingresos y egresos por negocio"></canvas></div></section>
+        ${epCard('Ingresos y egresos', 'Tendencia por período. Sin transferencias propias.', '<div class="af-chart-box"><canvas id="afChLine" role="img" aria-label="Ingresos y egresos por período"></canvas></div>', '', 'af-panel')}
+        ${epCard('Resultado neto por período', 'Ingresos − egresos. Azul: positivo · rojo: negativo.', '<div class="af-chart-box"><canvas id="afChNet" role="img" aria-label="Resultado neto por período"></canvas></div>', '', 'af-panel')}
+        ${epCard('Saldo acumulado', '&nbsp;', '<div class="af-chart-box"><canvas id="afChAcum" role="img" aria-label="Evolución acumulada"></canvas></div>', '', 'af-panel', 'afChAcumTitle')}
+        ${epCard('Gastos por categoría', 'Distribución de egresos del rango seleccionado.', '<div class="af-chart-box af-chart-tall"><canvas id="afChCat" role="img" aria-label="Distribución de gastos por categoría"></canvas></div>', '', 'af-panel')}
+        <section class="ld-card ep-card af-panel af-wide" id="afChNegPanel"><div class="ld-card-title"><div><h2>Comparación entre negocios</h2><div class="ld-muted">Ingresos y egresos del rango, por negocio.</div></div></div><div class="af-chart-box"><canvas id="afChNegChart" role="img" aria-label="Ingresos y egresos por negocio"></canvas></div></section>
       </div>
-      <details class="af-data"><summary>Ver datos en tabla</summary><div class="ld-table-scroll"><table class="af-table"><thead id="afChHead"></thead><tbody id="afChBody"></tbody></table></div></details>`;
+      <details class="ld-card ep-card af-data"><summary>Ver datos en tabla</summary><div class="ld-table-scroll"><table class="af-table"><thead id="afChHead"></thead><tbody id="afChBody"></tbody></table></div></details>`;
   }
-
   function showAlert(id, msg) { const el = $(id); if (!el) return; el.hidden = !msg; el.textContent = msg || ''; }
   function toggleCustom(rangeId, cls) { const custom = $(rangeId)?.value === 'custom'; document.querySelectorAll('.' + cls).forEach(e => e.style.display = custom ? '' : 'none'); }
   function fillAccounts() {
@@ -536,13 +538,13 @@ ${pendCl ? ` Egresos pendientes de clasificación: <strong>${money(pendCl)}</str
 
   function viewMarkup() {
     return `
-      <div class="ep-head"><div><p class="ep-eyebrow">Privado · mismo acceso que el Libro Diario</p><h1>Evolución Patrimonial</h1>
-        <p class="ld-muted">Saldos, comparaciones e históricos. Las cuentas y los movimientos se administran en el Libro Diario.</p></div>
-        <button type="button" class="ld-btn" id="epReload">Actualizar datos</button></div>
+      <div class="ld-head ep-head"><div><span class="ld-eyebrow">Área financiera privada · Solo jefe</span><h1>Evolución Patrimonial</h1>
+        <div class="ld-muted">Saldos, comparaciones e históricos por negocio. Las cuentas y los movimientos se administran en el Libro Diario.</div></div>
+        <div class="ld-controls"><button type="button" class="ld-btn" id="epReload">↻ Actualizar datos</button></div></div>
       <div class="ep-tabs" role="tablist" aria-label="Secciones">${TABS.map(([k, l]) => `<button type="button" role="tab" class="ep-tab" id="epTab-${k}" data-tab="${k}" aria-controls="epPanel-${k}" aria-selected="false" tabindex="-1">${l}</button>`).join('')}</div>
-      <section id="afEvoRoot" class="ld-card af-card ep-panel" data-panel="consolidado" role="tabpanel" aria-labelledby="epTab-consolidado" hidden>${evoMarkup()}</section>
-      <section id="afHistRoot" class="ld-card af-card af-hist ep-panel" data-panel="efectivo" role="tabpanel" aria-labelledby="epTab-efectivo" hidden>${histMarkup()}</section>
-      <section id="afChartsRoot" class="ld-card af-card ep-panel" data-panel="flujos" role="tabpanel" aria-labelledby="epTab-flujos" hidden>${chartsMarkup()}</section>`;
+      <div id="afEvoRoot" class="ep-panel" data-panel="consolidado" role="tabpanel" aria-labelledby="epTab-consolidado" hidden>${evoMarkup()}</div>
+      <div id="afHistRoot" class="ep-panel" data-panel="efectivo" role="tabpanel" aria-labelledby="epTab-efectivo" hidden>${histMarkup()}</div>
+      <div id="afChartsRoot" class="ep-panel" data-panel="flujos" role="tabpanel" aria-labelledby="epTab-flujos" hidden>${chartsMarkup()}</div>`;
   }
   function bindControls() {
     toggleCustom('afEvoRange', 'af-custom'); toggleCustom('afHistRange', 'af-custom-hist'); toggleCustom('afChRange', 'af-custom-ch');

@@ -6453,11 +6453,11 @@ td:last-child{
       main :is(.tableWrap,.table-wrap) tbody tr {transition:none;}
     }
   </style>
-  <link rel="stylesheet" href="./libro-diario.css?v=20261202-accounts-v1">
+  <link rel="stylesheet" href="./libro-diario.css?v=20261210-ep2">
   <link rel="stylesheet" href="./libro-diario-negocios.css?v=20261126-6">
   <link rel="stylesheet" href="./libro-diario-historico.css?v=20261117-3">
   <link rel="stylesheet" href="./libro-diario-conciliacion.css?v=20261125-4">
-  <link rel="stylesheet" href="./analisis-financiero.css?v=20261210-4">
+  <link rel="stylesheet" href="./analisis-financiero.css?v=20261210-5">
 <style id="gaConsultaIntegratedStyles">
 .ga-consulta-native{display:none!important}#gaConsultaMount[hidden]{display:none!important}
 body.role-consulta-financiera #app,body.role-consulta-financiera #loginCard,body.role-consulta-financiera #appSidebar .sb-nav>:not(.ga-consulta-native),body.role-consulta-financiera .mobile-bottom-nav>:not(.ga-consulta-native),body.role-consulta-financiera #topHeader .search,body.role-consulta-financiera #topHeader .top-actions>:not(.ga-consulta-native){display:none!important}
@@ -23785,7 +23785,7 @@ async function cargarProximosPagosEmpleados(empleados,pagos){
   <script src="./libro-diario.js?v=20261210-ep1"></script>
   <script src="./libro-diario-historico.js?v=20261117-3"></script>
   <script src="./libro-diario-conciliacion.js?v=20261125-4"></script>
-  <script src="./analisis-financiero.js?v=20261210-4"></script>
+  <script src="./analisis-financiero.js?v=20261210-5"></script>
 <!-- GA_UI_UNIFICADA_V1 -->
 <link rel="stylesheet" href="./gestor-ui-unificada.css?v=1">
 <script src="./gestor-ui-unificada.js?v=1"></script>
@@ -23971,17 +23971,17 @@ th{font-weight:500;}
 #viewBalance .balance-audit-count{font-weight:600;}
 #viewBalance .balance-chart-card h3{font-weight:600 !important;}
 .ga-cuota-row label{font-weight:500;}
-#viewLibroDiario .ld-head h1{font-weight:700;}
-#viewLibroDiario .ld-eyebrow{font-weight:500;}
-#viewLibroDiario .ld-btn{font-weight:500;}
-#viewLibroDiario .ld-field label{font-weight:500;}
-#viewLibroDiario .ld-kpi-label{font-weight:500;}
-#viewLibroDiario .ld-kpi strong{font-weight:600;}
+:is(#viewLibroDiario,#viewEvolucionPatrimonial) .ld-head h1{font-weight:700;}
+:is(#viewLibroDiario,#viewEvolucionPatrimonial) .ld-eyebrow{font-weight:500;}
+:is(#viewLibroDiario,#viewEvolucionPatrimonial) .ld-btn{font-weight:500;}
+:is(#viewLibroDiario,#viewEvolucionPatrimonial) .ld-field label{font-weight:500;}
+:is(#viewLibroDiario,#viewEvolucionPatrimonial) .ld-kpi-label{font-weight:500;}
+:is(#viewLibroDiario,#viewEvolucionPatrimonial) .ld-kpi strong{font-weight:600;}
 #viewLibroDiario .ld-month span{font-weight:600;}
 #viewLibroDiario .ld-account-name{font-weight:600;}
 #viewLibroDiario .ld-account-name small{font-weight:500;}
 #viewLibroDiario .ld-account-value{font-weight:600;}
-#viewLibroDiario table thead th{font-weight:500;}
+:is(#viewLibroDiario,#viewEvolucionPatrimonial) table thead th{font-weight:500;}
 #viewLibroDiario .ld-tag{font-weight:500;}
 #viewLibroDiario .ld-account-manager-state{font-weight:600;}
 #viewLibroDiario .ld6-in{font-weight:600;}
