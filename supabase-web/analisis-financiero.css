@@ -52,3 +52,18 @@
 #balanceRealProyeccion .af-proy-kpis .balance-live-value{font-variant-numeric:tabular-nums}
 @media(max-width:1100px){.af-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.af-split{grid-template-columns:1fr}}
 @media(max-width:760px){.af-grid,#balanceRealProyeccion .af-grid-2{grid-template-columns:1fr}.af-kpis{grid-template-columns:1fr 1fr}.af-cmp-grid{grid-template-columns:1fr}.af-filters .ld-field{max-width:none}}
+
+/* Proyeccion: registrado vs estimacion ajustada */
+.af-proy-compare{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0 4px}
+.af-proy-opt{border:1px solid #d6e4f3;border-radius:12px;padding:12px 14px;background:#fff;display:flex;flex-direction:column;gap:4px;min-width:0}
+.af-proy-opt .af-tag{align-self:flex-start}
+.af-proy-opt strong{font-size:22px;font-variant-numeric:tabular-nums}
+.af-proy-opt small{font-size:12px;color:#64748b;line-height:1.4}
+.af-proy-adj{border-style:dashed;border-color:#9fd9c9;background:#f6fcfa}
+/* Historico de efectivo (distinto del consolidado) */
+.af-hist{border-left:4px solid #00b894}
+.af-pill.af-pill-hist{background:#e6f7f2;color:#0b6b52;border-color:#bfe9dc}
+.af-hist-note{font-size:12.5px;color:#14532d;background:#effaf6;border:1px solid #bfe9dc;border-radius:10px;padding:10px 12px;margin:8px 0 14px;line-height:1.45}
+.af-tag-excel{color:#0b6b52;background:#e6f7f2;border-color:#9fd9c9;border-style:dashed}
+.af-tag-ld{color:#1e3a5f;background:#eef4fb;border-color:#d6e4f3}
+@media(max-width:760px){.af-proy-compare{grid-template-columns:1fr}}

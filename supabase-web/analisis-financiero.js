@@ -138,7 +138,17 @@
     const resProy = rows.length ? rows[rows.length - 1].acum : null;
     const enCurso = rows.find(r => r.estado === 'EN_CURSO');
     const proyectados = rows.filter(r => r.estado !== 'REAL').length;
-    const sinGastos = rows.filter(r => r.estado === 'REAL' && (r.gr || 0) === 0 && (r.ir || 0) > 0).map(r => r.mes_nombre);
+    const sinGastosRows = rows.filter(r => r.estado === 'REAL' && (r.gr || 0) === 0 && (r.ir || 0) > 0);
+    const sinGastos = sinGastosRows.map(r => r.mes_nombre);
+    // Ajuste de referencia (no se registra nada): a los meses cerrados sin gastos cargados se les imputa
+    // el promedio de gasto de los meses cerrados del año que sí tienen gastos.
+    const conCarga = rows.filter(r => r.estado === 'REAL' && (r.gr || 0) > 0);
+    const gImp = sinGastosRows.length && conCarga.length ? conCarga.reduce((t, r) => t + r.gr, 0) / conCarga.length : null;
+    const ajusteTot = gImp === null ? 0 : gImp * sinGastosRows.length;
+    let impAcum = 0;
+    const acumAj = rows.map(r => { if (gImp !== null && sinGastosRows.includes(r)) impAcum += gImp; return r.acum === null ? null : r.acum - impAcum; });
+    const resAj = gImp === null || resProy === null ? null : resProy - ajusteTot;
+    const rango = sinGastos.length > 1 ? `${sinGastos[0].slice(0, 3)}–${sinGastos[sinGastos.length - 1].slice(0, 3)}` : (sinGastos[0] || '');
     const faltaBase = rows.filter(r => r.estado !== 'REAL' && (r.ie === null || r.ge === null)).map(r => r.mes_nombre);
     const tasaRef = (enCurso || rows.find(r => r.estado === 'PROYECTADO') || {}).tasa;
     const card = (l, v, s, strong) => typeof balanceCard === 'function' ? balanceCard(l, v, s, strong) : `<div class="balance-live-kpi"><div class="balance-live-label">${l}</div><div class="balance-live-value">${v}</div><div class="balance-live-sub">${s}</div></div>`;
@@ -151,12 +161,20 @@
       <div class="balance-live-grid af-proy-kpis">
         ${card('Ingresos reales', money(ingReal), proyectados ? 'Cobrado en caja a la fecha' : 'Cobrado en caja en el año')}
         ${card('Gastos reales', money(gasReal), 'Registrados a la fecha')}
-        ${card('Resultado real', `<span class="${deltaClass(ingReal - gasReal)}">${money(ingReal - gasReal)}</span>`, 'Ingresos − gastos reales')}
-        ${card('Resultado proyectado al cierre', `<span class="${deltaClass(resProy)}">${money(resProy)}</span>`, proyectados ? `Ingresos ${money(ingProy)} · Gastos ${money(gasProy)}` : 'Año cerrado: coincide con el real', true)}
+        ${card('Resultado registrado', `<span class="${deltaClass(ingReal - gasReal)}">${money(ingReal - gasReal)}</span>`, 'Cobros − gastos cargados a la fecha', true)}
+        ${card('Meses sin gastos cargados', String(sinGastos.length), sinGastos.length ? esc(sinGastos.join(', ')) : 'Todos los meses cerrados tienen gastos')}
+      </div>
+      <div class="af-proy-compare">
+        <div class="af-proy-opt"><span class="af-tag af-tag-real">Con datos registrados</span>
+          <strong class="${deltaClass(resProy)}">${money(resProy)}</strong>
+          <small>Resultado al cierre: meses cerrados tal como están cargados${proyectados ? ` + estimación de los meses restantes (ingresos ${money(ingProy)} · gastos ${money(gasProy)})` : ''}.</small></div>
+        ${gImp !== null ? `<div class="af-proy-opt af-proy-adj"><span class="af-tag af-tag-est">Estimación ajustada</span>
+          <strong class="${deltaClass(resAj)}">${money(resAj)}</strong>
+          <small>Imputa a ${esc(rango)} el gasto promedio de los meses con carga (${money(gImp)} por mes, ${money(ajusteTot)} en total). Es una referencia: no se registran gastos.</small></div>` : ''}
       </div>
       <div class="balance-grid af-grid-2">
         <section class="card balance-chart-card"><h3>Ingresos y gastos por mes</h3><p>Barras sólidas: real · claras con * : estimado o mes en curso.</p><div class="balance-chart-canvas af-canvas"><canvas id="afProyBars" role="img" aria-label="Ingresos y gastos mensuales, reales y estimados"></canvas></div></section>
-        <section class="card balance-chart-card"><h3>Resultado acumulado</h3><p>Ingresos − gastos acumulados. No es saldo bancario. Tramo punteado: proyección.</p><div class="balance-chart-canvas af-canvas"><canvas id="afProyAcum" role="img" aria-label="Resultado acumulado real y proyectado"></canvas></div></section>
+        <section class="card balance-chart-card"><h3>Resultado acumulado</h3><p>Ingresos − gastos acumulados. No es saldo bancario. Tramo punteado: proyección. Línea verde: estimación ajustada por meses sin gastos.</p><div class="balance-chart-canvas af-canvas"><canvas id="afProyAcum" role="img" aria-label="Resultado acumulado real y proyectado"></canvas></div></section>
       </div>
       <div class="tableWrap balance-live-table"><table class="balance-table af-table"><thead><tr>
         <th>Mes</th><th>Estado</th><th class="right">Ingresos reales</th><th class="right">Ingresos estimados</th><th class="right">Desvío</th>
@@ -164,12 +182,12 @@
         <th class="right">Resultado</th><th class="right">Acumulado</th></tr></thead><tbody>
         ${rows.map(r => `<tr class="${r.estado === 'REAL' ? '' : 'af-row-est'}"><td>${esc(r.mes_nombre)}</td><td>${estadoBadge(r.estado)}</td>
           <td class="right">${money(r.ir)}</td><td class="right">${money(r.ie)}</td><td class="right">${r.estado === 'REAL' ? desvio(r.ir, r.ie) : '—'}</td>
-          <td class="right">${money(r.gr)}</td><td class="right">${money(r.ge)}</td><td class="right">${r.estado === 'REAL' ? desvio(r.gr, r.ge, true) : '—'}</td>
+          <td class="right">${money(r.gr)}${sinGastosRows.includes(r) ? ' <span class="af-tag af-tag-curso">sin carga</span>' : ''}</td><td class="right">${gImp !== null && sinGastosRows.includes(r) ? `${money(gImp)}<small class="af-sub">imputado solo en el ajuste</small>` : money(r.ge)}</td><td class="right">${r.estado === 'REAL' ? desvio(r.gr, r.ge, true) : '—'}</td>
           <td class="right"><span class="${deltaClass(r.rp)}">${money(r.rp)}</span>${r.estado === 'REAL' ? '' : '<small class="af-sub">proyectado</small>'}</td>
-          <td class="right">${money(r.acum)}</td></tr>`).join('')}
+          <td class="right">${money(r.acum)}${gImp !== null && acumAj[rows.indexOf(r)] !== r.acum ? `<small class="af-sub">ajustado ${money(acumAj[rows.indexOf(r)])}</small>` : ''}</td></tr>`).join('')}
         <tr class="af-total"><td>Total</td><td></td><td class="right">${money(ingReal)}</td><td></td><td></td><td class="right">${money(gasReal)}</td><td></td><td></td><td class="right">${money(resProy)}</td><td></td></tr>
       </tbody></table></div>
-      ${sinGastos.length ? `<p class="af-warn">Sin gastos registrados en ${esc(sinGastos.join(', '))}: el resultado de esos meses está sobrestimado.</p>` : ''}
+      ${sinGastos.length ? `<p class="af-warn">Sin gastos registrados en ${esc(sinGastos.join(', '))}: el resultado registrado de esos meses está sobrestimado.${gImp === null ? ' No hay meses con gastos para estimar un ajuste.' : ' La estimación ajustada muestra el efecto, sin modificar registros.'}</p>` : ''}
       ${faltaBase.length ? `<p class="af-warn">Sin historial suficiente para estimar ${esc(faltaBase.join(', '))}.</p>` : ''}
       <p class="balance-live-note"><strong>Criterio.</strong> Real: recibos por fecha de pago y gastos por fecha (igual que Balance).
         Ingreso estimado = facturación prevista del mes (cuotas; si el mes aún no tiene cuotas, alquiler de contratos activos sin ajustes futuros)
@@ -194,11 +212,11 @@
     const firstEst = isEst.indexOf(true);
     chart('afProyAcum', {
       type: 'line',
-      data: { labels, datasets: [lineDs('Resultado acumulado', rows.map(r => r.acum), C.ing, {
+      data: { labels, datasets: [lineDs('Con datos registrados', rows.map(r => r.acum), C.ing, {
         segment: { borderDash: ctx => firstEst >= 0 && ctx.p1DataIndex >= firstEst ? [6, 4] : undefined },
         pointBackgroundColor: rows.map((r, i) => isEst[i] ? '#fff' : C.ing), pointBorderColor: C.ing, pointRadius: 3
-      })] },
-      options: baseOptions('ARS', { legend: false })
+      })].concat(gImp !== null ? [lineDs('Estimación ajustada', acumAj, C.third, { borderDash: [2, 3], pointRadius: 2 })] : []) },
+      options: baseOptions('ARS', { legend: gImp !== null })
     });
   }
   window.gaProyeccionAnual = { render: renderProyeccion };
@@ -206,7 +224,7 @@
   // =====================================================================
   // 2) LIBRO DIARIO · EVOLUCION PATRIMONIAL  +  3) GRAFICOS
   // =====================================================================
-  const ld = { accounts: [], minDate: null, evoSeq: 0, chSeq: 0, mounted: false };
+  const ld = { accounts: [], minDate: null, evoSeq: 0, chSeq: 0, histSeq: 0, vinc: null, mounted: false };
   const groupSelect = (id, def) => `<select id="${id}">${[['DIA', 'Diaria'], ['SEMANA', 'Semanal'], ['MES', 'Mensual'], ['TRIMESTRE', 'Trimestral'], ['ANIO', 'Anual']].map(([v, l]) => `<option value="${v}"${v === def ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
   const rangeSelect = (id, def) => `<select id="${id}">${[['all', 'Desde el primer registro'], ['30d', 'Últimos 30 días'], ['90d', 'Últimos 90 días'], ['ytd', 'Año en curso'], ['12m', 'Últimos 12 meses'], ['custom', 'Personalizado']].map(([v, l]) => `<option value="${v}"${v === def ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
   const negSelect = id => `<select id="${id}"><option value="">Todos</option>${NEGOCIOS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select>`;
@@ -238,6 +256,21 @@
           <div class="ld-table-scroll"><table class="af-table"><thead><tr><th>Negocio</th><th>Cuenta</th><th class="right">Hace 7 días</th><th class="right">Saldo</th><th class="right">Variación</th></tr></thead><tbody id="afCtaBody"></tbody></table></div></section>
       </div>
       <p class="ld-muted af-note">Las transferencias entre cuentas incluidas en el filtro no son ingresos ni egresos. "Transf. netas" son traspasos con cuentas fuera del filtro. "Aperturas" son saldos iniciales de cuentas que empiezan en ese período. Las cuentas ocultas se incluyen, igual que en el consolidado.</p>`;
+  }
+  function histMarkup() {
+    return `
+      <div class="ld-card-title"><div><h2>Histórico de efectivo</h2><div class="ld-muted">Cajas de efectivo con historial del Excel conciliado, continuado con el Libro Diario.</div></div><span class="af-pill af-pill-hist">Solo efectivo · no es el consolidado</span></div>
+      <div class="af-hist-note" id="afHistNote">Cargando vínculos…</div>
+      <div class="af-filters">
+        ${field('Agrupación', groupSelect('afHistGroup', 'MES'))}
+        ${field('Rango', rangeSelect('afHistRange', 'all'))}
+        ${field('Desde', `<input type="date" id="afHistFrom" value="${addDays(today(), -364)}">`, 'af-custom-hist')}
+        ${field('Hasta', `<input type="date" id="afHistTo" value="${today()}">`, 'af-custom-hist')}
+      </div>
+      <div id="afHistAlert" class="ld-alert" hidden></div>
+      <div class="af-kpis" id="afHistKpis"></div>
+      <div class="af-chart-box"><canvas id="afHistLine" role="img" aria-label="Saldo de efectivo: histórico del Excel y Libro Diario"></canvas></div>
+      <div class="ld-table-scroll"><table class="af-table"><thead><tr><th>Período</th><th>Origen</th><th class="right">Saldo inicial</th><th class="right">Ingresos</th><th class="right">Egresos</th><th class="right">Traspasos</th><th class="right">Saldo final</th></tr></thead><tbody id="afHistBody"></tbody></table></div>`;
   }
   function chartsMarkup() {
     return `
@@ -340,6 +373,55 @@
     }
   }
 
+  async function refreshHist() {
+    if (!$('afHistRoot')) return;
+    const seq = ++ld.histSeq;
+    showAlert('afHistAlert', '');
+    try {
+      if (!ld.vinc) ld.vinc = await rpc('ld_historico_vinculos', {});
+      if (seq !== ld.histSeq || !$('afHistRoot')) return;
+      const vin = ld.vinc;
+      if (!vin.length) {
+        $('afHistNote').textContent = 'Todavía no hay cajas de efectivo con histórico conciliado vinculado.';
+        $('afHistKpis').innerHTML = ''; $('afHistBody').innerHTML = ''; destroyPrefix('afHist'); return;
+      }
+      const ini = vin.reduce((m, v) => (!m || v.fecha_desde > m) ? v.fecha_desde : m, null);
+      const ape = vin.reduce((m, v) => (!m || v.fecha_apertura < m) ? v.fecha_apertura : m, null);
+      const movs = vin.reduce((t, v) => t + Number(v.movimientos || 0), 0), aprox = vin.reduce((t, v) => t + Number(v.fechas_heredadas || 0), 0);
+      $('afHistNote').innerHTML = `<strong>Incluye solo:</strong> ${vin.map(v => esc(v.cuenta)).join(', ')}. No incluye bancos ni otras cajas: <strong>no es el patrimonio consolidado</strong> (no hay datos bancarios anteriores al ${fmtDay(ape)}).
+        Antes del ${fmtDay(ape)} el saldo se reconstruye hacia atrás desde la apertura con ${movs} movimientos del Excel conciliado${aprox ? ` (${aprox} con fecha heredada de la fila anterior: fecha aproximada)` : ''}. ${vin.map(v => esc(v.criterio)).join(' ')}
+        Garupá: pendiente de conciliación.`;
+      const g = $('afHistGroup').value;
+      const { desde, hasta } = resolveRange($('afHistRange').value, $('afHistFrom').value, $('afHistTo').value, ini);
+      if (desde > hasta) { showAlert('afHistAlert', 'La fecha inicial no puede ser posterior a la final.'); return; }
+      const raw = await rpc('ld_evolucion_efectivo_historico', { p_desde: desde, p_hasta: hasta, p_agrupacion: g });
+      if (seq !== ld.histSeq || !$('afHistRoot')) return;
+      const rows = raw.map(r => ({ ini: r.periodo_inicio, fin: r.periodo_fin, o: r.origen, si: num(r.saldo_inicial), sf: num(r.saldo_final), ing: Number(r.ingresos), egr: Number(r.egresos), tr: Number(r.traspasos), ap: Number(r.fechas_aproximadas) }));
+      const withData = rows.filter(r => r.sf !== null), first = withData[0], last = withData[withData.length - 1];
+      const startVal = first ? (first.si !== null ? first.si : first.sf - first.ing + first.egr - first.tr) : null;
+      const varR = last && startVal !== null ? last.sf - startVal : null;
+      $('afHistKpis').innerHTML = `
+        <div class="af-kpi af-kpi-main"><span>Efectivo al ${fmtDay(last ? last.fin : hasta)}</span><strong>${last ? money(last.sf) : 'Sin datos'}</strong><small>${last && last.o === 'EXCEL' ? 'Histórico del Excel' : 'Incluye Libro Diario'}</small></div>
+        <div class="af-kpi"><span>Al inicio del rango</span><strong>${startVal === null ? 'Sin datos' : money(startVal)}</strong><small>${first ? fmtDay(first.ini) : '—'}</small></div>
+        <div class="af-kpi"><span>Variación del rango</span><strong class="${deltaClass(varR)}">${signedMoney(varR)}</strong><small class="${deltaClass(varR)}">${fmtPct(pctChange(last?.sf ?? null, startVal))}</small></div>
+        <div class="af-kpi"><span>Apertura contable</span><strong class="af-small">${fmtDay(ape)}</strong><small>Desde acá: Libro Diario</small></div>`;
+      const labels = rows.map(r => periodLabel(r.ini, r.fin, g));
+      chart('afHistLine', { type: 'line', data: { labels, datasets: [
+        lineDs('Histórico Excel (solo efectivo)', rows.map(r => r.o === 'LIBRO_DIARIO' ? null : r.sf), C.third, { borderDash: [6, 4], fill: { target: 'origin', above: alpha(C.third, .07) } }),
+        lineDs('Libro Diario', rows.map(r => r.o === 'EXCEL' ? null : r.sf), C.ing)
+      ] }, options: baseOptions('ARS', { compare: true, callbacks: { afterBody: items => { const r = rows[items[0].dataIndex]; return r.ap ? [`${r.ap} movimiento(s) con fecha aproximada`] : []; } } }) });
+      const tag = o => o === 'EXCEL' ? '<span class="af-tag af-tag-excel">Excel</span>' : o === 'LIBRO_DIARIO' ? '<span class="af-tag af-tag-ld">Libro Diario</span>' : '<span class="af-tag af-tag-curso">Excel + Libro Diario</span>';
+      $('afHistBody').innerHTML = rows.slice().reverse().map(r => r.sf === null
+        ? `<tr class="af-row-empty"><td>${esc(periodLabel(r.ini, r.fin, g))}</td><td colspan="6">Sin datos: anterior al inicio del histórico</td></tr>`
+        : `<tr><td>${esc(periodLabel(r.ini, r.fin, g))}<small class="af-sub">${fmtDay(r.ini)} – ${fmtDay(r.fin)}${r.ap ? ` · ${r.ap} con fecha aprox.` : ''}</small></td><td>${tag(r.o)}</td>
+          <td class="right">${r.si === null ? '—' : money(r.si)}</td><td class="right">${money(r.ing)}</td><td class="right">${money(r.egr)}</td><td class="right">${r.tr ? signedMoney(r.tr) : money(0)}</td><td class="right"><strong>${money(r.sf)}</strong></td></tr>`).join('') || '<tr><td colspan="7" class="ld-empty">Sin períodos</td></tr>';
+    } catch (e) {
+      if (seq !== ld.histSeq) return;
+      console.error('[Histórico de efectivo]', e);
+      showAlert('afHistAlert', 'No se pudo consultar el histórico: ' + (e?.message || e) + '.');
+    }
+  }
+
   async function compareDates() {
     const out = $('afCmpOut'); if (!out) return;
     const a = $('afCmpA').value, b = $('afCmpB').value, mon = $('afEvoMon').value, neg = $('afEvoNeg').value || null, cta = $('afEvoCta').value || null;
@@ -433,7 +515,7 @@
   }
 
   let refreshTimer = null;
-  const scheduleRefresh = () => { clearTimeout(refreshTimer); refreshTimer = setTimeout(async () => { try { await loadAccounts(); } catch (_) {} refreshEvo(); refreshCharts(); }, 700); };
+  const scheduleRefresh = () => { clearTimeout(refreshTimer); refreshTimer = setTimeout(async () => { try { await loadAccounts(); } catch (_) {} refreshEvo(); refreshHist(); refreshCharts(); }, 700); };
 
   function mountLD() {
     const view = $('viewLibroDiario');
@@ -441,8 +523,12 @@
     const anchor = view.querySelector('.ld6-consolidated');
     if (!anchor || $('afEvoRoot')) return;
     const evo = document.createElement('section'); evo.id = 'afEvoRoot'; evo.className = 'ld-card af-card'; evo.innerHTML = evoMarkup();
+    const hist = document.createElement('section'); hist.id = 'afHistRoot'; hist.className = 'ld-card af-card af-hist'; hist.innerHTML = histMarkup();
     const ch = document.createElement('section'); ch.id = 'afChartsRoot'; ch.className = 'ld-card af-card'; ch.innerHTML = chartsMarkup();
-    anchor.after(evo); evo.after(ch);
+    anchor.after(evo); evo.after(hist); hist.after(ch);
+    toggleCustom('afHistRange', 'af-custom-hist');
+    ['afHistGroup', 'afHistFrom', 'afHistTo'].forEach(id => $(id).addEventListener('change', refreshHist));
+    $('afHistRange').addEventListener('change', () => { toggleCustom('afHistRange', 'af-custom-hist'); refreshHist(); });
     toggleCustom('afEvoRange', 'af-custom'); toggleCustom('afChRange', 'af-custom-ch');
     ['afEvoGroup', 'afEvoFrom', 'afEvoTo', 'afEvoCta'].forEach(id => $(id).addEventListener('change', refreshEvo));
     $('afEvoRange').addEventListener('change', () => { toggleCustom('afEvoRange', 'af-custom'); refreshEvo(); });
@@ -454,12 +540,12 @@
     $('afChRange').addEventListener('change', () => { toggleCustom('afChRange', 'af-custom-ch'); refreshCharts(); });
     const total = $('ld6Total');
     if (total) new MutationObserver(scheduleRefresh).observe(total, { childList: true });
-    loadAccounts().catch(e => showAlert('afEvoAlert', 'No se pudieron cargar las cuentas: ' + (e?.message || e))).finally(() => { refreshEvo(); refreshCharts(); });
+    loadAccounts().catch(e => showAlert('afEvoAlert', 'No se pudieron cargar las cuentas: ' + (e?.message || e))).finally(() => { refreshEvo(); refreshHist(); refreshCharts(); });
   }
   function attach() {
     const view = $('viewLibroDiario');
     if (!view) return false;
-    new MutationObserver(() => { if (!$('afEvoRoot')) { destroyPrefix('afEvo'); destroyPrefix('afCh'); } mountLD(); }).observe(view, { childList: true });
+    new MutationObserver(() => { if (!$('afEvoRoot')) { destroyPrefix('afEvo'); destroyPrefix('afHist'); destroyPrefix('afCh'); ld.vinc = null; } mountLD(); }).observe(view, { childList: true });
     mountLD();
     return true;
   }
