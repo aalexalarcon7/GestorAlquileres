@@ -30,6 +30,8 @@
 .af-table tr.af-row-empty td{color:#8090a5;font-style:italic}
 .af-table tr.af-row-est td{background:#fcfdff}
 .af-split{display:grid;grid-template-columns:1fr;gap:22px;margin-top:18px}
+.af-split>*,.af-filters .ld-field{min-width:0}
+.af-filters .ld-field select,.af-filters .ld-field input{width:100%;min-width:0;box-sizing:border-box}
 .af-cmp-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:8px}
 .af-cmp-grid div{border:1px solid #e3e9f0;border-radius:10px;padding:10px 12px}
 .af-cmp-grid span{display:block;font-size:11px;color:#64748b;font-weight:700;text-transform:uppercase}

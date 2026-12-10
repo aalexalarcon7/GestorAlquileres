@@ -43,6 +43,12 @@
       default: return `${fmtDay(ini)} – ${fmtDay(fin)}`;
     }
   }
+  // Un período es incompleto si el rango lo recorta (inicio o fin no coinciden con el calendario).
+  function isPartial(ini, fin, g) {
+    const starts = x => { const d = parse(x); return g === 'SEMANA' ? d.getDay() === 1 : g === 'MES' ? d.getDate() === 1
+      : g === 'TRIMESTRE' ? d.getDate() === 1 && d.getMonth() % 3 === 0 : g === 'ANIO' ? d.getDate() === 1 && d.getMonth() === 0 : true; };
+    return g !== 'DIA' && g !== 'TOTAL' && !(starts(ini) && starts(addDays(fin, 1)));
+  }
   function resolveRange(preset, from, to, minDate) {
     const t = today();
     switch (preset) {
@@ -88,7 +94,9 @@
               const v = horizontal ? ctx.parsed.x : ctx.parsed.y;
               if (v === null || v === undefined) return `${ctx.dataset.label}: sin datos`;
               let s = `${ctx.dataset.label}: ${money(v, cur)}`;
-              if (opts.compare && ctx.dataIndex > 0) {
+              const pt = opts.partial || [];
+              if (opts.compare && ctx.dataIndex > 0 && (pt[ctx.dataIndex] || pt[ctx.dataIndex - 1])) s += '  (período incompleto: sin comparación)';
+              else if (opts.compare && ctx.dataIndex > 0) {
                 const prev = ctx.dataset.data[ctx.dataIndex - 1];
                 const p = pctChange(v, prev === null || prev === undefined ? null : Number(prev));
                 if (p !== null) s += `  (${fmtPct(p)} vs anterior)`;
@@ -384,11 +392,12 @@
         ]);
         let run = 0;
         rows = r.map(x => { run += Number(x.resultado); return { ini: x.periodo_inicio, fin: x.periodo_fin, ing: Number(x.ingresos), egr: Number(x.gastos), acum: run }; });
-        prevTot = p[0] ? { ing: Number(p[0].ingresos), egr: Number(p[0].gastos), hasData: true } : null;
+        prevTot = p[0] ? { ing: Number(p[0].ingresos), egr: Number(p[0].gastos), hasData: Number(p[0].ingresos) + Number(p[0].gastos) > 0 } : null;
         cats = c.map(x => ({ cat: x.categoria, total: Number(x.total) }));
       }
       if (seq !== ld.chSeq || !$('afChartsRoot')) return;
-      const labels = rows.map(r => periodLabel(r.ini, r.fin, g));
+      const partial = rows.map(r => isPartial(r.ini, r.fin, g));
+      const labels = rows.map((r, i) => periodLabel(r.ini, r.fin, g) + (partial[i] ? '*' : ''));
       const sinGastos = isLD ? [] : rows.filter(r => r.ing > 0 && r.egr === 0);
       if (sinGastos.length) showAlert('afChAlert', `${sinGastos.length} de ${rows.length} períodos tienen cobros pero ningún gasto registrado en el Gestor (se marcan en la tabla): en esos períodos el resultado y el flujo acumulado están sobrestimados.`);
       const tIng = rows.reduce((s, r) => s + (r.ing || 0), 0), tEgr = rows.reduce((s, r) => s + (r.egr || 0), 0), tRes = tIng - tEgr;
@@ -396,9 +405,9 @@
       const kpi = (l, v, p, invert) => { const pc = pv ? pctChange(v, p) : null; const cls = pc === null ? '' : deltaClass(invert ? -pc : pc);
         return `<div class="af-kpi"><span>${l}</span><strong>${money(v, mon)}</strong><small class="${cls}">${pv ? `${fmtPct(pc)} vs período anterior (${money(p, mon)})` : 'Sin datos del período anterior'}</small></div>`; };
       $('afChKpis').innerHTML = kpi('Ingresos', tIng, pv?.ing) + kpi('Egresos', tEgr, pv?.egr, true) + kpi('Resultado neto', tRes, pv ? pv.ing - pv.egr : null)
-        + `<div class="af-kpi"><span>Rango</span><strong class="af-small">${fmtDay(desde)} – ${fmtDay(hasta)}</strong><small>Anterior: ${fmtDay(pDesde)} – ${fmtDay(pHasta)}</small></div>`;
-      chart('afChLine', { type: 'line', data: { labels, datasets: [lineDs('Ingresos', rows.map(r => r.ing), C.ing), lineDs('Egresos', rows.map(r => r.egr), C.egr)] }, options: baseOptions(mon, { compare: true }) });
-      chart('afChNet', { type: 'bar', data: { labels, datasets: [barDs('Resultado neto', rows.map(r => r.ing === null ? null : r.ing - r.egr), rows.map(r => (r.ing || 0) - (r.egr || 0) >= 0 ? C.pos : C.neg))] }, options: baseOptions(mon, { legend: false, compare: true }) });
+        + `<div class="af-kpi"><span>Rango</span><strong class="af-small">${fmtDay(desde)} – ${fmtDay(hasta)}</strong><small>Anterior: ${fmtDay(pDesde)} – ${fmtDay(pHasta)}${partial.some(Boolean) ? ' · * período incompleto' : ''}</small></div>`;
+      chart('afChLine', { type: 'line', data: { labels, datasets: [lineDs('Ingresos', rows.map(r => r.ing), C.ing), lineDs('Egresos', rows.map(r => r.egr), C.egr)] }, options: baseOptions(mon, { compare: true, partial }) });
+      chart('afChNet', { type: 'bar', data: { labels, datasets: [barDs('Resultado neto', rows.map(r => r.ing === null ? null : r.ing - r.egr), rows.map(r => (r.ing || 0) - (r.egr || 0) >= 0 ? C.pos : C.neg))] }, options: baseOptions(mon, { legend: false, compare: true, partial }) });
       $('afChAcumTitle').textContent = isLD ? 'Saldo acumulado' : 'Flujo neto acumulado';
       $('afChAcumSub').textContent = isLD ? 'Saldo total de las cuentas al cierre de cada período. No es ganancia.' : 'Suma de ingresos − gastos desde el inicio del rango. No es saldo bancario ni ganancia del año.';
       chart('afChAcum', { type: 'line', data: { labels, datasets: [lineDs(isLD ? `Saldo ${mon}` : 'Flujo neto acumulado', rows.map(r => r.acum), C.third, { fill: { target: 'origin', above: alpha(C.third, .08), below: alpha(C.neg, .08) } })] }, options: baseOptions(mon, { legend: false, compare: true }) });
