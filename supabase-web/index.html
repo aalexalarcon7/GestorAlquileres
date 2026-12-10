@@ -102,7 +102,6 @@ async function eliminarEmpleado(id){
 
 
 let empleadoPagoActual=null;
-let empleadoPagoLiquidacion={config:null,fechaProgramada:null,bruto:0,adelantos:0,descuentos:0,neto:0,avances:[],aplicaciones:new Map()};
 
 function empPagoIsoHoy(){
   const d=new Date();
@@ -135,16 +134,6 @@ function empPagoSaldoPendiente(row){
 }
 function empAdelantoSaldo(a){return Math.max(0, Math.round((Number(a.monto||0)-Number(a.monto_aplicado||0))*100)/100);}
 function empAdelantoInicio(a){return a.inicio_descuento||a.fecha||null;}
-function empAdelantoElegible(a,fecha){return String(a.estado||'').toUpperCase()==='PENDIENTE' && (!empAdelantoInicio(a)||empAdelantoInicio(a)<=fecha);}
-function empAdelantoSugerido(a,fecha){
-  if(!empAdelantoElegible(a,fecha))return 0;
-  const saldo=empAdelantoSaldo(a);
-  const modalidad=String(a.modalidad_devolucion||'TOTAL').toUpperCase();
-  if(modalidad==='MANUAL')return 0;
-  if(modalidad==='FIJO')return Math.min(saldo,Math.max(0,Number(a.monto_por_cuota||0)));
-  if(modalidad==='CUOTAS'){const base=Math.round((Number(a.monto||0)/Math.max(1,Number(a.cuotas_total||1)))*100)/100;return saldo-base<=0.010001?saldo:Math.min(saldo,base);}
-  return saldo; // TOTAL: compatibilidad historica
-}
 function empAdelantoModalidadLabel(a){
   switch(String(a.modalidad_devolucion||'TOTAL').toUpperCase()){
     case 'CUOTAS':return `${Number(a.cuotas_total||0)} cuotas`;
@@ -153,119 +142,52 @@ function empAdelantoModalidadLabel(a){
     default:return 'Total (anterior)';
   }
 }
-function empAdelantosPropuesta(rows,fecha){return (rows||[]).reduce((s,a)=>s+empAdelantoSugerido(a,fecha),0);}
-function empPagoDistribuirSugerencias(advs,fecha,bruto){
-  let restante=Math.max(0,Math.round(bruto*100)/100);
-  return (advs||[]).map(a=>{
-    const sugerido=empAdelantoSugerido(a,fecha);
-    const importe=Math.round(Math.min(restante,sugerido)*100)/100;
-    restante=Math.round((restante-importe)*100)/100;
-    return {...a, importeSugerido:importe};
-  });
-}
-function empPagoActualizarDesdeInputs(){
-  const liq=empleadoPagoLiquidacion;
-  if(!liq)return;
-  const inputs=[...document.querySelectorAll('[data-ga-cuota-id]')];
-  const valores=new Map();
-  let error='';
-  for(const input of inputs){
-    const id=input.dataset.gaCuotaId;
-    const row=liq.avances?.find(a=>String(a.id)===id);
-    const monto=Number(input.value);
-    if(!row){error='No se pudo identificar el adelanto. Volvé a abrir el pago.';break;}
-    if(!Number.isFinite(monto)||monto<0||Math.abs(Math.round(monto*100)-monto*100)>0.00001 || monto>empAdelantoSaldo(row)+0.001){
-      error='Revisá las cuotas: deben estar entre $ 0 y el saldo del adelanto, con hasta 2 decimales.';
-      break;
-    }
-    if(monto>0&&!empAdelantoElegible(row,liq.fechaProgramada)){
-      error='Hay un adelanto que todavía no está disponible para esta fecha.';break;
-    }
-    valores.set(id,Math.round(monto*100)/100);
-  }
-  const solicitado=[...valores.values()].reduce((x,y)=>x+y,0);
-  if(solicitado>liq.bruto+0.001)error='Los adelantos superan el sueldo bruto. Reducí el importe a descontar.';
-  liq.aplicaciones=valores;
-  liq.adelantos=Math.round(solicitado*100)/100;
-  liq.descuentos=Math.min(Math.max(0,liq.bruto-liq.adelantos),liq.descuentosPendientes||0);
-  liq.neto=Math.max(0,liq.bruto-liq.adelantos-liq.descuentos);
-  const aviso=document.getElementById('pagoCuotasAviso');if(aviso)aviso.textContent=error||'Podés modificar cada importe o dejarlo en $ 0. El saldo restante continuará pendiente.';
-  const btn=document.getElementById('pagoEmpleadoConfirmar');if(btn)btn.disabled=!!error;
-  empPagoRenderLiquidacion();
-  return !error;
+// --- Pago de sueldo MANUAL (2026-12-09) -------------------------------------
+// El jefe decide el importe. Los adelantos se muestran como referencia y no se
+// descuentan automaticamente; los marcados quedan saldados con este pago.
+let empPagoAdelantosPend=[];
+let empPagoSueldoRef=0;
+function empPagoMoney(v){return '$ '+Number(v||0).toLocaleString('es-AR',{minimumFractionDigits:0,maximumFractionDigits:2});}
+function empPagoEsc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function empPagoFechaAR(iso){const m=String(iso||'').match(/^(\d{4})-(\d{2})-(\d{2})/);return m?`${m[3]}/${m[2]}/${m[1]}`:'-';}
+function empPagoPeriodoMes(iso){return String(iso||empPagoIsoHoy()).slice(0,7);}
+function empPagoAdelantosSeleccionados(){
+  return [...document.querySelectorAll('#pagoAdelantosLista input[data-adelanto-id]:checked')].map(i=>Number(i.dataset.adelantoId));
 }
 function empPagoRenderAdelantos(){
-  const liq=empleadoPagoLiquidacion||{};
-  const lista=document.getElementById('pagoCuotasLista');if(!lista)return;
-  const advs=liq.avances||[];
-  lista.innerHTML=advs.length?advs.map(a=>{
-    const saldo=empAdelantoSaldo(a),habilitado=empAdelantoElegible(a,liq.fechaProgramada);
-    const sugerido=a.importeSugerido||0;
-    return `<div class="ga-cuota-row">
-      <div><strong>${empFichaMoney(a.monto)}</strong><div class="ga-cuota-description">${empFichaFechaAR(a.fecha)} · ${empFichaEsc(empAdelantoModalidadLabel(a))} · Pendiente: ${empFichaMoney(saldo)}</div></div>
-      <label>Descontar ahora <input data-ga-cuota-id="${empFichaEsc(a.id)}" type="number" min="0" max="${saldo}" step="0.01" value="${sugerido.toFixed(2)}" ${habilitado?'':'disabled'} oninput="empPagoActualizarDesdeInputs()"></label>
-    </div>`;
-  }).join(''):'<div class="emp-ficha-note">No hay adelantos pendientes para este empleado.</div>';
-  empPagoActualizarDesdeInputs();
+  const lista=document.getElementById('pagoAdelantosLista');if(!lista)return;
+  const total=empPagoAdelantosPend.reduce((s,a)=>s+empAdelantoSaldo(a),0);
+  const tot=document.getElementById('pagoAdelantosTotal');if(tot)tot.textContent=empPagoMoney(total);
+  const nota=document.getElementById('pagoAdelantosNota');if(nota)nota.style.display=empPagoAdelantosPend.length?'block':'none';
+  lista.innerHTML=empPagoAdelantosPend.length?empPagoAdelantosPend.map(a=>`
+    <label class="emp-pago-adelanto">
+      <input type="checkbox" data-adelanto-id="${Number(a.id)}">
+      <span class="emp-pago-adelanto-fecha">${empPagoFechaAR(a.fecha)}</span>
+      <span class="emp-pago-adelanto-obs">${empPagoEsc(a.observacion||'Adelanto')}</span>
+      <strong>${empPagoMoney(empAdelantoSaldo(a))}</strong>
+    </label>`).join(''):'<div class="emp-pago-vacio">Sin adelantos pendientes.</div>';
 }
-async function empPagoCargarLiquidacion(fechaProgramada){
-  const empleado=window.__empleados?.find(e=>String(e.id)===String(empleadoPagoActual));
-  if(!empleado)return null;
-  const [cfgRes,advRes,discRes]=await Promise.all([
-    sb.from('empleados_config_pago').select('*').eq('empleado_id',empleadoPagoActual).maybeSingle(),
-    sb.from('adelantos_empleados').select('id,fecha,monto,monto_aplicado,estado,modalidad_devolucion,cuotas_total,monto_por_cuota,inicio_descuento').eq('empleado_id',empleadoPagoActual).eq('estado','PENDIENTE').order('fecha',{ascending:true}),
-    sb.from('descuentos_empleados').select('id,fecha,monto,monto_aplicado,estado').eq('empleado_id',empleadoPagoActual).eq('estado','PENDIENTE').order('fecha',{ascending:true})
-  ]);
-  if(cfgRes.error)throw cfgRes.error;
-  if(advRes.error)throw advRes.error;
-  if(discRes.error)throw discRes.error;
-  const cfg=cfgRes.data||null;
-  const bruto=Math.max(0,empCalcularMontoPorPago(empleado,cfg));
-  const fecha=fechaProgramada||empPagoIsoHoy();
-  const avances=empPagoDistribuirSugerencias(advRes.data||[],fecha,bruto);
-  const descPend=(discRes.data||[]).filter(x=>!x.fecha||x.fecha<=fecha).reduce((sum,x)=>sum+empPagoSaldoPendiente(x),0);
-  const adelantos=avances.reduce((sum,x)=>sum+x.importeSugerido,0);
-  const descuentos=Math.min(Math.max(0,bruto-adelantos),descPend);
-  const neto=Math.max(0,bruto-adelantos-descuentos);
-  return {config:cfg,fechaProgramada:fecha,bruto,adelantos,descuentos,neto,avances,descuentosPendientes:descPend,aplicaciones:new Map()};
-}
-function empPagoRenderLiquidacion(){
-  const x=empleadoPagoLiquidacion||{};
-  const fmt=v=>'$ '+Number(v||0).toLocaleString('es-AR',{minimumFractionDigits:0,maximumFractionDigits:2});
-  const set=(id,v)=>{const el=document.getElementById(id);if(el)el.textContent=v;};
-  set('pagoBrutoResumen',fmt(x.bruto));
-  set('pagoAdelantosResumen','- '+fmt(x.adelantos));
-  set('pagoDescuentosResumen','- '+fmt(x.descuentos));
-  set('pagoNetoResumen',fmt(x.neto));
-  const monto=document.getElementById('pagoMonto');if(monto)monto.value=Number(x.neto||0).toFixed(2);
-  const periodo=document.getElementById('pagoPeriodo');if(periodo)periodo.value=empPagoPeriodoDesdeFecha(x.fechaProgramada||empPagoIsoHoy());
-}
-async function recalcularPagoEmpleado(){
-  if(!empleadoPagoActual)return;
-  try{
-    const fecha=document.getElementById('pagoFechaProgramada')?.value||empPagoIsoHoy();
-    empleadoPagoLiquidacion=await empPagoCargarLiquidacion(fecha);
-    empPagoRenderLiquidacion();
-    empPagoRenderAdelantos();
-  }catch(err){
-    console.error('[Pago empleado] No se pudo recalcular',err);
-    alert('No se pudo calcular la liquidación del empleado');
-  }
+function empPagoUsarSueldo(){
+  const el=document.getElementById('pagoMonto');
+  if(el&&empPagoSueldoRef>0){el.value=Number(empPagoSueldoRef.toFixed(2));el.focus();}
 }
 async function abrirPagoEmpleado(id,fechaProgramada=null){
   empleadoPagoActual=id;
   const fila=window.__empleados?.find(e=>String(e.id)===String(id));
   if(!fila){alert('No se encontró el empleado');return;}
   document.getElementById('pagoEmpleadoNombre').textContent=(fila.nombre||'Empleado')+' · '+(fila.cargo||'Sin cargo');
-  document.getElementById('pagoObs').value='';
+  ['pagoObs','pagoMonto'].forEach(k=>{const el=document.getElementById(k);if(el)el.value='';});
+  document.getElementById('pagoAdelantosLista').innerHTML='<div class="emp-pago-vacio">Cargando…</div>';
   document.getElementById('modalPagoEmpleado').style.display='flex';
   try{
-    const [cfgRes,pagosRes]=await Promise.all([
+    const [cfgRes,pagosRes,advRes]=await Promise.all([
       sb.from('empleados_config_pago').select('*').eq('empleado_id',id).maybeSingle(),
-      sb.from('pagos_empleados').select('empleado_id,fecha_programada').eq('empleado_id',id).not('fecha_programada','is',null)
+      sb.from('pagos_empleados').select('empleado_id,fecha_programada').eq('empleado_id',id).not('fecha_programada','is',null),
+      sb.from('adelantos_empleados').select('id,fecha,monto,monto_aplicado,observacion').eq('empleado_id',id).eq('estado','PENDIENTE').order('fecha',{ascending:true}).order('id',{ascending:true})
     ]);
     if(cfgRes.error)throw cfgRes.error;
     if(pagosRes.error)throw pagosRes.error;
+    if(advRes.error)throw advRes.error;
     const cfg=cfgRes.data||null;
     let fecha=fechaProgramada;
     if(!fecha && typeof empProxNextUnpaidDate==='function'){
@@ -274,59 +196,71 @@ async function abrirPagoEmpleado(id,fechaProgramada=null){
     }
     fecha=fecha||empPagoIsoHoy();
     document.getElementById('pagoFechaProgramada').value=fecha;
-    empleadoPagoLiquidacion=await empPagoCargarLiquidacion(fecha);
-    empPagoRenderLiquidacion();
+    document.getElementById('pagoProgramadoTexto').textContent='Pago programado: '+empPagoFechaAR(fecha);
+    document.getElementById('pagoFechaPago').value=empPagoIsoHoy();
+    document.getElementById('pagoPeriodo').value=empPagoPeriodoMes(fecha);
+    empPagoSueldoRef=Math.max(0,empCalcularMontoPorPago(fila,cfg));
+    document.getElementById('pagoSueldoRef').textContent=empPagoSueldoRef>0?empPagoMoney(empPagoSueldoRef):'Sin configurar';
+    const frec={MENSUAL:'Mensual',QUINCENAL:'Quincenal',SEMANAL:'Semanal',PERSONALIZADO:'Personalizado'}[String(cfg?.frecuencia||'MENSUAL').toUpperCase()]||'Mensual';
+    document.getElementById('pagoSueldoDetalle').textContent=`${frec} · salario mensual ${empPagoMoney(fila.salario_base||0)}`;
+    document.getElementById('pagoUsarSueldo').style.display=empPagoSueldoRef>0?'inline-flex':'none';
+    empPagoAdelantosPend=advRes.data||[];
     empPagoRenderAdelantos();
+    setTimeout(()=>document.getElementById('pagoMonto')?.focus(),50);
   }catch(err){
-    console.error('[Pago empleado] Error abriendo liquidación',err);
+    console.error('[Pago empleado] Error abriendo pago',err);
     cerrarPagoEmpleado();
     alert('No se pudo preparar el pago del empleado');
   }
 }
 function cerrarPagoEmpleado(){
   document.getElementById('modalPagoEmpleado').style.display='none';
-  empleadoPagoActual=null;
-  empleadoPagoLiquidacion={config:null,fechaProgramada:null,bruto:0,adelantos:0,descuentos:0,neto:0,avances:[],aplicaciones:new Map()};
+  empleadoPagoActual=null;empPagoAdelantosPend=[];empPagoSueldoRef=0;
 }
 async function guardarPagoEmpleado(){
   if(!empleadoPagoActual)return;
   const empleado=window.__empleados?.find(e=>String(e.id)===String(empleadoPagoActual));
   if(!empleado){alert('No se encontró el empleado');return;}
-  const fechaProgramada=document.getElementById('pagoFechaProgramada')?.value||empPagoIsoHoy();
-  const obs=document.getElementById('pagoObs')?.value.trim()||null;
   const confirmar=document.getElementById('pagoEmpleadoConfirmar');
   if(confirmar?.dataset.guardando==='1')return;
+  const montoTxt=String(document.getElementById('pagoMonto')?.value||'').trim();
+  const monto=Number(montoTxt);
+  const fechaPago=document.getElementById('pagoFechaPago')?.value||'';
+  const periodo=document.getElementById('pagoPeriodo')?.value||'';
+  const fechaProgramada=document.getElementById('pagoFechaProgramada')?.value||'';
+  const obs=document.getElementById('pagoObs')?.value.trim()||null;
+  if(!montoTxt||!Number.isFinite(monto)||monto<=0||Math.abs(Math.round(monto*100)-monto*100)>0.00001){alert('Ingresá el importe a pagar (mayor a $ 0, hasta 2 decimales).');document.getElementById('pagoMonto')?.focus();return;}
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(fechaPago)){alert('Indicá la fecha de pago.');return;}
+  const pm=periodo.match(/^(\d{4})-(\d{2})$/);
+  if(!pm){alert('Indicá el período correspondiente.');return;}
+  if(!fechaProgramada){alert('No se pudo determinar la fecha programada. Volvé a abrir el pago.');return;}
+  const ids=empPagoAdelantosSeleccionados();
+  const totalAdv=empPagoAdelantosPend.filter(a=>ids.includes(Number(a.id))).reduce((s,a)=>s+empAdelantoSaldo(a),0);
+  const resumen=`Registrar pago de ${empPagoMoney(monto)} a ${empleado.nombre||'empleado'}?\n\nPeríodo: ${pm[2]}/${pm[1]}\nFecha de pago: ${empPagoFechaAR(fechaPago)}`+(ids.length?`\nAdelantos que quedan saldados: ${ids.length} (${empPagoMoney(totalAdv)}) — no se descuentan del importe.`:'');
+  if(!confirm(resumen))return;
   try{
-    // No volver a pedir los importes sugeridos: respetamos lo que el jefe editó.
-    // El servidor verifica saldo, fecha, monto y aplica atomica/idempotentemente.
-    if(!empPagoActualizarDesdeInputs())return;
-    const bruto=Number(empleadoPagoLiquidacion.bruto||0);
-    if(bruto<=0){
-      alert('Configurá un monto por pago válido en la ficha del empleado');
-      return;
-    }
     if(confirmar){confirmar.dataset.guardando='1';confirmar.disabled=true;}
-    const {data,error}=await sb.rpc('ga_registrar_pago_empleado_cuotas',{
+    const {data,error}=await sb.rpc('ga_registrar_pago_empleado_manual',{
       p_empleado_id:Number(empleadoPagoActual),
       p_fecha_programada:fechaProgramada,
-      p_monto_bruto:bruto,
+      p_anio:Number(pm[1]),
+      p_mes:Number(pm[2]),
+      p_monto:Math.round(monto*100)/100,
+      p_fecha_pago:fechaPago,
       p_observacion:obs,
-      p_fecha_pago:empPagoIsoHoy(),
-      p_medio:'Transferencia',
-      p_aplicaciones:[...empleadoPagoLiquidacion.aplicaciones].map(([id,monto])=>({id,monto:monto.toFixed(2)}))
+      p_adelantos_saldar:ids,
+      p_medio:'Transferencia'
     });
     if(error){
       console.error('[Pago empleado]',error);
       const msg=String(error.message||'');
-      if(/ya existe|duplicate|unique/i.test(msg))alert('Ya existe un pago para este empleado en esa fecha programada');
-      else if(/function ga_registrar_pago_empleado_cuotas|schema cache|could not find the function/i.test(msg))alert('Primero ejecutá 01_ADELANTOS_EN_CUOTAS_SUPABASE.sql en Supabase');
+      if(/ya existe|duplicate|unique/i.test(msg))alert('Ya existe un pago para este empleado en esa fecha programada.');
       else alert('No se pudo registrar el pago: '+msg);
       return;
     }
-    const neto=Number(data?.monto_neto??empleadoPagoLiquidacion.neto??0);
     const empleadoPagadoId=empleadoPagoActual;
     cerrarPagoEmpleado();
-    alert('Pago registrado correctamente. Neto abonado: $ '+neto.toLocaleString('es-AR',{maximumFractionDigits:2}));
+    alert('Pago registrado correctamente: '+empPagoMoney(data?.monto??monto));
     await cargarEmpleados();
     if(empleadoFichaActual&&String(empleadoFichaActual.id)===String(empleadoPagadoId))await cargarFichaEmpleado();
   }catch(err){
@@ -7006,7 +6940,7 @@ body.role-consulta-financiera #gaConsultaMount .ga-consulta-layout{padding-top:0
               <th>Empleado</th>
               <th>Calendario</th>
               <th>Próximo pago</th>
-              <th>Liquidación estimada</th>
+              <th>Sueldo / adelantos</th>
               <th>Situación</th>
               <th>Acciones</th>
             </tr>
@@ -7017,7 +6951,7 @@ body.role-consulta-financiera #gaConsultaMount .ga-consulta-layout{padding-top:0
         </table>
       </div>
     </div>
-    <div class="emp-proximos-note">El neto estimado contempla las cuotas programadas de adelantos. Los adelantos manuales se descuentan solo si el jefe indica un importe al confirmar el sueldo.</div>
+    <div class="emp-proximos-note">El pago es manual: el importe se define al registrarlo. Los adelantos pendientes se muestran como referencia y no se descuentan automáticamente.</div>
   </div>
 
   <div class="card" style="margin-top:20px;">
@@ -22825,35 +22759,72 @@ async function desactivarEmpleado(id){
 
 
 <div id="modalPagoEmpleado" class="ui-secondary-modal" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,.45);align-items:center;justify-content:center;z-index:9999;padding:20px">
- <div style="background:var(--card);color:var(--text);border:1px solid var(--border);border-radius:24px;padding:28px;width:100%;max-width:620px;box-shadow:0 20px 50px rgba(0,0,0,.18)" class="ui-modal-panel ui-modal-md">
-  <div style="display:flex;justify-content:space-between;gap:14px;align-items:flex-start;margin-bottom:20px">
-   <div><h2 class="ui-inline-title" style="margin:0 0 6px"><span class="ui-icon lg" data-ui-icon="wallet"></span>Registrar pago</h2><p id="pagoEmpleadoNombre" style="color:var(--muted);margin:0"></p></div>
-   <button class="btn" onclick="cerrarPagoEmpleado()">Cerrar</button>
+ <div class="ui-modal-panel ui-modal-md emp-pago-panel" role="dialog" aria-modal="true" aria-labelledby="pagoEmpleadoTitulo">
+  <div class="emp-pago-head">
+   <div><h2 id="pagoEmpleadoTitulo" class="ui-inline-title"><span class="ui-icon lg" data-ui-icon="wallet"></span>Registrar pago</h2><p id="pagoEmpleadoNombre"></p></div>
+   <button class="btn" type="button" onclick="cerrarPagoEmpleado()">Cerrar</button>
   </div>
-  <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:14px">
-   <label style="display:grid;gap:6px;font-size:13px;font-weight:700;color:var(--muted)">Fecha programada<input id="pagoFechaProgramada" type="date" class="input" onchange="recalcularPagoEmpleado()"></label>
-   <label style="display:grid;gap:6px;font-size:13px;font-weight:700;color:var(--muted)">Periodo<input id="pagoPeriodo" class="input" readonly></label>
+  <input id="pagoFechaProgramada" type="hidden">
+
+  <div class="emp-pago-sueldo">
+   <div><span class="emp-pago-label">Sueldo de referencia</span><strong id="pagoSueldoRef">$ 0</strong><small id="pagoSueldoDetalle"></small></div>
+   <small id="pagoProgramadoTexto" class="emp-pago-programado"></small>
   </div>
-  <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:0 0 16px">
-   <div class="emp-ficha-stat"><span class="emp-ficha-stat-label">Bruto</span><strong class="emp-ficha-stat-value" id="pagoBrutoResumen">$ 0</strong></div>
-   <div class="emp-ficha-stat"><span class="emp-ficha-stat-label">Adelantos</span><strong class="emp-ficha-stat-value" id="pagoAdelantosResumen">-$ 0</strong></div>
-   <div class="emp-ficha-stat"><span class="emp-ficha-stat-label">Descuentos</span><strong class="emp-ficha-stat-value" id="pagoDescuentosResumen">-$ 0</strong></div>
-   <div class="emp-ficha-stat"><span class="emp-ficha-stat-label">Neto a pagar</span><strong class="emp-ficha-stat-value" id="pagoNetoResumen">$ 0</strong></div>
+
+  <section class="emp-pago-adelantos" aria-labelledby="pagoAdelantosTitulo">
+   <div class="emp-pago-adelantos-head"><h3 id="pagoAdelantosTitulo">Adelantos pendientes</h3><strong id="pagoAdelantosTotal">$ 0</strong></div>
+   <div id="pagoAdelantosLista"></div>
+   <p id="pagoAdelantosNota" class="emp-pago-nota">Marcá solo los adelantos que querés dar por saldados con este pago. No se descuentan del importe: el importe a pagar lo definís vos.</p>
+  </section>
+
+  <div class="emp-pago-form">
+   <label class="emp-pago-field emp-pago-monto">Importe a pagar
+    <div class="emp-pago-monto-row"><input id="pagoMonto" class="input" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="0,00" onkeydown="if(event.key==='Enter')guardarPagoEmpleado()"><button id="pagoUsarSueldo" class="btn" type="button" onclick="empPagoUsarSueldo()">Usar sueldo</button></div>
+   </label>
+   <label class="emp-pago-field">Fecha de pago<input id="pagoFechaPago" class="input" type="date"></label>
+   <label class="emp-pago-field">Período correspondiente<input id="pagoPeriodo" class="input" type="month"></label>
+   <label class="emp-pago-field emp-pago-full">Observaciones<textarea id="pagoObs" class="input" rows="2" placeholder="Opcional"></textarea></label>
   </div>
-  <input id="pagoMonto" type="hidden" value="0">
-  <div class="ga-cuotas-liquidacion" style="margin-bottom:14px">
-    <h3 style="margin:0 0 8px;font-size:15px">Recuperación de adelantos</h3>
-    <div id="pagoCuotasLista"></div>
-    <p id="pagoCuotasAviso" class="ga-cuotas-aviso" aria-live="polite"></p>
-  </div>
-  <div class="emp-ficha-note" style="margin-bottom:14px">Los demás descuentos se aplican como antes, hasta el importe restante del sueldo. Los adelantos no se cobran dos veces ni generan otro gasto de sueldo.</div>
-  <textarea id="pagoObs" class="input" style="width:100%;min-height:86px;margin-bottom:14px" placeholder="Observación opcional"></textarea>
-  <div style="display:flex;justify-content:flex-end;gap:10px">
-   <button class="btn" onclick="cerrarPagoEmpleado()">Cancelar</button>
-   <button class="btn primary" id="pagoEmpleadoConfirmar" onclick="guardarPagoEmpleado()">Confirmar pago</button>
+
+  <div class="emp-pago-actions">
+   <button class="btn" type="button" onclick="cerrarPagoEmpleado()">Cancelar</button>
+   <button class="btn primary" type="button" id="pagoEmpleadoConfirmar" onclick="guardarPagoEmpleado()">Registrar pago</button>
   </div>
  </div>
 </div>
+<style id="empPagoManualStyles">
+ #modalPagoEmpleado .emp-pago-panel{background:var(--card);color:var(--text);border:1px solid var(--border);width:100%;max-width:560px;box-shadow:0 20px 50px rgba(0,0,0,.18)}
+ #modalPagoEmpleado .emp-pago-head{display:flex;justify-content:space-between;gap:14px;align-items:flex-start;margin-bottom:18px}
+ #modalPagoEmpleado .emp-pago-head h2{margin:0 0 4px}
+ #modalPagoEmpleado .emp-pago-head p{margin:0;color:var(--muted);font-size:13px}
+ #modalPagoEmpleado .emp-pago-label{display:block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+ #modalPagoEmpleado .emp-pago-sueldo{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;padding:14px 16px;border:1px solid var(--border);border-radius:14px;background:var(--card-2);margin-bottom:12px}
+ #modalPagoEmpleado .emp-pago-sueldo strong{display:block;font-size:22px;font-weight:700;margin-top:4px;font-variant-numeric:tabular-nums}
+ #modalPagoEmpleado .emp-pago-sueldo small{display:block;color:var(--muted);font-size:12px;margin-top:2px}
+ #modalPagoEmpleado .emp-pago-adelantos{border:1px solid var(--border);border-radius:14px;padding:12px 16px;margin-bottom:16px}
+ #modalPagoEmpleado .emp-pago-adelantos-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:4px}
+ #modalPagoEmpleado .emp-pago-adelantos-head h3{margin:0;font-size:14px}
+ #modalPagoEmpleado .emp-pago-adelantos-head strong{font-size:15px;font-variant-numeric:tabular-nums}
+ #modalPagoEmpleado .emp-pago-adelanto{display:grid;grid-template-columns:auto 86px minmax(0,1fr) auto;gap:10px;align-items:center;padding:9px 0;border-top:1px solid var(--border);font-size:13px;cursor:pointer}
+ #modalPagoEmpleado .emp-pago-adelanto:first-child{border-top:0}
+ #modalPagoEmpleado .emp-pago-adelanto-fecha{color:var(--muted);font-variant-numeric:tabular-nums}
+ #modalPagoEmpleado .emp-pago-adelanto-obs{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ #modalPagoEmpleado .emp-pago-adelanto strong{font-variant-numeric:tabular-nums}
+ #modalPagoEmpleado .emp-pago-vacio{font-size:13px;color:var(--muted);padding:6px 0}
+ #modalPagoEmpleado .emp-pago-nota{margin:8px 0 0;font-size:12px;color:var(--muted);line-height:1.45}
+ #modalPagoEmpleado .emp-pago-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:18px}
+ #modalPagoEmpleado .emp-pago-field{display:grid;gap:6px;font-size:13px;font-weight:600;color:var(--muted)}
+ #modalPagoEmpleado .emp-pago-monto,#modalPagoEmpleado .emp-pago-full{grid-column:1/-1}
+ #modalPagoEmpleado .emp-pago-monto-row{display:flex;gap:8px}
+ #modalPagoEmpleado .emp-pago-monto-row input{flex:1;font-size:18px;font-weight:600;font-variant-numeric:tabular-nums}
+ #modalPagoEmpleado .emp-pago-field textarea{width:100%;resize:vertical}
+ #modalPagoEmpleado .emp-pago-actions{display:flex;justify-content:flex-end;gap:10px}
+ @media (max-width:560px){
+  #modalPagoEmpleado .emp-pago-form{grid-template-columns:1fr}
+  #modalPagoEmpleado .emp-pago-adelanto{grid-template-columns:auto minmax(0,1fr) auto}
+  #modalPagoEmpleado .emp-pago-adelanto-obs{display:none}
+ }
+</style>
 
 <div id="modalEditarEmpleado" class="ui-secondary-modal" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,.45);align-items:center;justify-content:center;z-index:9999;padding:20px">
  <div style="background:#fff;border-radius:24px;padding:28px;width:100%;max-width:430px;box-shadow:0 20px 50px rgba(0,0,0,.15)" class="ui-modal-panel ui-modal-sm">
@@ -22906,14 +22877,12 @@ async function desactivarEmpleado(id){
           <div class="emp-ficha-stat"><span class="emp-ficha-stat-label">Descuentos pendientes</span><strong class="emp-ficha-stat-value" id="empFichaDescuentosTotal">$ 0</strong></div>
         </div>
         <div class="emp-ficha-section">
-          <h3>Resumen estimado de liquidación</h3>
+          <h3>Próximo pago</h3>
           <div class="emp-ficha-grid">
-            <div class="emp-ficha-stat"><span class="emp-ficha-stat-label">Bruto</span><strong class="emp-ficha-stat-value" id="empFichaBruto">$ 0</strong></div>
-            <div class="emp-ficha-stat"><span class="emp-ficha-stat-label">Adelantos a descontar</span><strong class="emp-ficha-stat-value" id="empFichaAdelantosResumen">-$ 0</strong></div>
-            <div class="emp-ficha-stat"><span class="emp-ficha-stat-label">Otros descuentos</span><strong class="emp-ficha-stat-value" id="empFichaDescuentosResumen">-$ 0</strong></div>
-            <div class="emp-ficha-stat"><span class="emp-ficha-stat-label">Neto estimado</span><strong class="emp-ficha-stat-value" id="empFichaNeto">$ 0</strong></div>
+            <div class="emp-ficha-stat"><span class="emp-ficha-stat-label">Sueldo por pago</span><strong class="emp-ficha-stat-value" id="empFichaBruto">$ 0</strong></div>
+            <div class="emp-ficha-stat"><span class="emp-ficha-stat-label">Adelantos pendientes</span><strong class="emp-ficha-stat-value" id="empFichaAdelantosResumen">$ 0</strong></div>
           </div>
-          <div class="emp-ficha-note" style="margin-top:14px">Estimación según las cuotas de adelantos configuradas para el próximo pago. El jefe puede modificar el importe de cada adelanto antes de confirmar. La regla especial de “5 quincenas” sigue pendiente de definición.</div>
+          <div class="emp-ficha-note" style="margin-top:14px">El pago es manual: al registrarlo definís el importe. Los adelantos se muestran como referencia y no se descuentan automáticamente.</div>
         </div>
       </div>
 
@@ -22939,25 +22908,11 @@ async function desactivarEmpleado(id){
           <div class="emp-ficha-form-grid">
             <div class="emp-ficha-field"><label>Fecha</label><input id="empFichaAdelantoFecha" type="date"></div>
             <div class="emp-ficha-field"><label>Monto</label><input id="empFichaAdelantoMonto" type="number" min="0.01" step="0.01" placeholder="Ej: 300000"></div>
-            <div class="emp-ficha-field"><label>Modalidad de devolución</label><select id="empFichaAdelantoModalidad" onchange="empFichaMostrarModalidad()"><option value="CUOTAS">En cuotas</option><option value="FIJO">Importe fijo por pago</option><option value="MANUAL">Manual</option></select></div>
-            <div class="emp-ficha-field" id="empFichaCuotasContenedor"><label>Cantidad de cuotas</label><input id="empFichaAdelantoCuotas" type="number" min="1" max="240" step="1" value="3"></div>
-            <div class="emp-ficha-field" id="empFichaFijoContenedor" style="display:none"><label>Importe fijo por pago</label><input id="empFichaAdelantoFijo" type="number" min="0.01" step="0.01" placeholder="Ej: 75000"></div>
-            <div class="emp-ficha-field"><label>Primer descuento a partir de</label><input id="empFichaAdelantoInicio" type="date"></div>
             <div class="emp-ficha-field" style="grid-column:1/-1"><label>Observación</label><textarea id="empFichaAdelantoObs" placeholder="Detalle opcional"></textarea></div>
           </div>
           <div class="emp-ficha-actions"><button class="btn primary" type="button" onclick="guardarAdelantoEmpleado()">+ Registrar adelanto</button></div>
         </div>
-        <div class="emp-ficha-section"><h3>Adelantos registrados</h3><p class="emp-ficha-note">Cada descuento queda vinculado al pago de sueldo que lo recuperó. Editar el plan no cambia las cuotas ya descontadas.</p><div class="emp-ficha-table-wrap"><table class="emp-ficha-table"><thead><tr><th>Fecha</th><th>Adelanto / saldo</th><th>Plan</th><th>Estado</th><th>Historial / observación</th><th>Acciones</th></tr></thead><tbody id="empFichaAdelantosBody"><tr><td colspan="6" class="emp-ficha-empty">Sin adelantos</td></tr></tbody></table></div></div>
-        <div id="gaEditarPlan" class="emp-ficha-section" style="display:none">
-          <h3>Editar devolución de adelanto</h3><input id="gaEditarPlanId" type="hidden">
-          <div class="emp-ficha-form-grid">
-            <div class="emp-ficha-field"><label>Modalidad</label><select id="gaEditarPlanModo" onchange="empFichaMostrarModalidad(true)"><option value="CUOTAS">En cuotas</option><option value="FIJO">Importe fijo por pago</option><option value="MANUAL">Manual</option><option value="TOTAL">Descontar todo (anterior)</option></select></div>
-            <div class="emp-ficha-field" id="gaEditarPlanCuotasContenedor"><label>Cantidad de cuotas</label><input id="gaEditarPlanCuotas" type="number" min="1" max="240" step="1"></div>
-            <div class="emp-ficha-field" id="gaEditarPlanFijoContenedor" style="display:none"><label>Importe fijo por pago</label><input id="gaEditarPlanFijo" type="number" min="0.01" step="0.01"></div>
-            <div class="emp-ficha-field"><label>Primer descuento desde</label><input id="gaEditarPlanInicio" type="date"></div>
-          </div>
-          <div class="emp-ficha-actions"><button class="btn" onclick="document.getElementById('gaEditarPlan').style.display='none'">Cancelar</button><button class="btn primary" onclick="guardarPlanAdelantoEmpleado()">Guardar plan</button></div>
-        </div>
+        <div class="emp-ficha-section"><h3>Adelantos pendientes</h3><p class="emp-ficha-note">Se muestran como referencia al registrar el pago de sueldo. No se descuentan automáticamente.</p><div class="emp-ficha-table-wrap"><table class="emp-ficha-table"><thead><tr><th>Fecha</th><th>Importe</th><th>Estado</th><th>Observación</th><th>Acciones</th></tr></thead><tbody id="empFichaAdelantosBody"><tr><td colspan="5" class="emp-ficha-empty">Sin adelantos pendientes</td></tr></tbody></table></div><details class="emp-ficha-historial-adelantos" style="margin-top:12px"><summary style="cursor:pointer;font-size:13px;font-weight:600;color:var(--muted)">Historial de adelantos (<span id="empFichaAdelantosHistorialCant">0</span>)</summary><div class="emp-ficha-table-wrap" style="margin-top:10px"><table class="emp-ficha-table"><thead><tr><th>Fecha</th><th>Importe</th><th>Estado</th><th>Detalle</th></tr></thead><tbody id="empFichaAdelantosHistorialBody"></tbody></table></div></details></div>
       </div>
       <div class="emp-ficha-pane" data-emp-pane="descuentos">
         <div class="emp-ficha-section" style="margin-top:0">
@@ -22989,53 +22944,18 @@ function empFichaEsc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;'
 function empFichaMoney(v){return '$ '+Number(v||0).toLocaleString('es-AR',{minimumFractionDigits:0,maximumFractionDigits:2});}
 function empFichaHoy(){return empPagoIsoHoy();}
 function empFichaFechaAR(v){if(!v)return '-';const [y,m,d]=String(v).slice(0,10).split('-');return y&&m&&d?`${d}/${m}/${y}`:v;}
-function empFichaEstadoBadge(v){const x=String(v||'PENDIENTE').toUpperCase();const cls=x==='APLICADO'||x==='PAGADO'?'applied':x==='ANULADO'?'cancelled':'pending';return `<span class="emp-ficha-badge ${cls}">${x}</span>`;}
+function empFichaEstadoBadge(v){const x=String(v||'PENDIENTE').toUpperCase();const cls=x==='APLICADO'||x==='PAGADO'||x==='CERRADO'?'applied':x==='ANULADO'?'cancelled':'pending';return `<span class="emp-ficha-badge ${cls}">${x}</span>`;}
 
-function empFichaMostrarModalidad(edit=false){
-  const modo=document.getElementById(edit?'gaEditarPlanModo':'empFichaAdelantoModalidad')?.value;
-  const cuotas=document.getElementById(edit?'gaEditarPlanCuotasContenedor':'empFichaCuotasContenedor');
-  const fijo=document.getElementById(edit?'gaEditarPlanFijoContenedor':'empFichaFijoContenedor');
-  if(cuotas)cuotas.style.display=modo==='CUOTAS'?'block':'none';
-  if(fijo)fijo.style.display=modo==='FIJO'?'block':'none';
-}
-function empFichaLeerPlan(edit=false){
-  const modo=document.getElementById(edit?'gaEditarPlanModo':'empFichaAdelantoModalidad').value;
-  const cuotas=Number(document.getElementById(edit?'gaEditarPlanCuotas':'empFichaAdelantoCuotas').value);
-  const fijo=Number(document.getElementById(edit?'gaEditarPlanFijo':'empFichaAdelantoFijo').value);
-  const inicio=document.getElementById(edit?'gaEditarPlanInicio':'empFichaAdelantoInicio').value||null;
-  if(modo==='CUOTAS'&&(!Number.isInteger(cuotas)||cuotas<1||cuotas>240))throw Error('Ingresá de 1 a 240 cuotas');
-  if(modo==='FIJO'&&(!Number.isFinite(fijo)||fijo<=0||Math.abs(Math.round(fijo*100)-fijo*100)>0.00001))throw Error('Ingresá un importe fijo válido (hasta 2 decimales)');
-  return {modalidad_devolucion:modo,cuotas_total:modo==='CUOTAS'?cuotas:null,monto_por_cuota:modo==='FIJO'?fijo:null,inicio_descuento:inicio};
-}
-function editarPlanAdelantoEmpleado(id){
-  const a=empleadoFichaEstado.adelantos.find(x=>String(x.id)===String(id));
-  if(!a||String(a.estado).toUpperCase()!=='PENDIENTE')return;
-  document.getElementById('gaEditarPlanId').value=String(id);
-  document.getElementById('gaEditarPlanModo').value=a.modalidad_devolucion||'TOTAL';
-  document.getElementById('gaEditarPlanCuotas').value=a.cuotas_total||3;
-  document.getElementById('gaEditarPlanFijo').value=a.monto_por_cuota||'';
-  document.getElementById('gaEditarPlanInicio').value=a.inicio_descuento||'';
-  empFichaMostrarModalidad(true);
-  const panel=document.getElementById('gaEditarPlan');panel.style.display='block';panel.scrollIntoView({block:'nearest',behavior:'smooth'});
-}
-async function guardarPlanAdelantoEmpleado(){
-  try{
-    const id=document.getElementById('gaEditarPlanId').value;
-    const plan=empFichaLeerPlan(true);
-    const r=await sb.from('adelantos_empleados').update({...plan,updated_at:new Date().toISOString()}).eq('id',id).eq('empleado_id',empleadoFichaActual.id).eq('estado','PENDIENTE').select('id').maybeSingle();
-    if(r.error)throw r.error;
-    if(!r.data)throw Error('El adelanto ya no se encuentra pendiente');
-    document.getElementById('gaEditarPlan').style.display='none';
-    await cargarFichaEmpleado();await cargarEmpleados();
-  }catch(e){console.error(e);alert('No se pudo guardar el plan: '+e.message);}
-}
 function empFichaHistorialAdelanto(a){
   const items=(empleadoFichaEstado.aplicaciones||[]).filter(x=>String(x.adelanto_id)===String(a.id));
-  if(!items.length)return '<span style="font-size:11px;color:var(--muted)">Sin descuentos aplicados</span>';
-  return `<details><summary>${items.length} descuento${items.length===1?'':'s'} aplicado${items.length===1?'':'s'}</summary>${items.map(x=>{
+  const partes=[];
+  if(items.length)partes.push(`<details><summary>${items.length} descuento${items.length===1?'':'s'} aplicado${items.length===1?'':'s'} (esquema anterior)</summary>${items.map(x=>{
     const pago=(empleadoFichaEstado.pagos||[]).find(p=>String(p.id)===String(x.pago_empleado_id));
     return `<div style="font-size:11px;padding:4px 0">${empFichaFechaAR(pago?.fecha_pago||pago?.fecha_programada||x.created_at)} · ${empFichaMoney(x.monto)}</div>`;
-  }).join('')}</details>`;
+  }).join('')}</details>`);
+  if(a.cerrado_motivo)partes.push(`<div class="ga-saldo">${empFichaEsc(a.cerrado_motivo)}${a.cerrado_at?' · '+empFichaFechaAR(a.cerrado_at):''}</div>`);
+  if(a.observacion)partes.push(`<div class="ga-saldo">${empFichaEsc(a.observacion)}</div>`);
+  return partes.join('')||'<span class="ga-saldo">—</span>';
 }
 function cambiarTabFichaEmpleado(tab){
   document.querySelectorAll('#modalFichaEmpleado .emp-ficha-tab').forEach(b=>b.classList.toggle('active',b.dataset.empTab===tab));
@@ -23053,9 +22973,6 @@ async function abrirFichaEmpleado(id){
   document.getElementById('empFichaTitulo').textContent=emp.nombre||'Ficha del empleado';
   document.getElementById('empFichaSub').textContent=`${emp.cargo||'Sin cargo'} · ${emp.activo?'Activo':'Inactivo'}`;
   document.getElementById('empFichaAdelantoFecha').value=empFichaHoy();
-  document.getElementById('empFichaAdelantoInicio').value=empFichaHoy();
-  empFichaMostrarModalidad();
-  document.getElementById('gaEditarPlan').style.display='none';
   document.getElementById('empFichaDescuentoFecha').value=empFichaHoy();
   cambiarTabFichaEmpleado('resumen');
   document.getElementById('modalFichaEmpleado').style.display='flex';
@@ -23103,22 +23020,20 @@ function renderFichaEmpleado(){
   const advTotal=advPend.reduce((s,x)=>s+Math.max(0,Number(x.monto||0)-Number(x.monto_aplicado||0)),0);
   const discTotal=discPend.reduce((s,x)=>s+Math.max(0,Number(x.monto||0)-Number(x.monto_aplicado||0)),0);
   const bruto=Math.max(0,empCalcularMontoPorPago(emp,cfg));
-  const fechaProxima=typeof empProxNextUnpaidDate==='function'?empProxNextUnpaidDate(cfg,emp.id,empleadoFichaEstado.pagos,new Date()):null;
-  const fechaIso=fechaProxima?empProxDateIso(fechaProxima):empPagoIsoHoy();
-  const advAplicable=empPagoDistribuirSugerencias(advPend,fechaIso,bruto).reduce((s,x)=>s+x.importeSugerido,0);
-  const discAplicable=Math.min(Math.max(0,bruto-advAplicable),discTotal);
-  const neto=Math.max(0,bruto-advAplicable-discAplicable);
   document.getElementById('empFichaSalario').textContent=empFichaMoney(Number(emp.salario_base||0));
   document.getElementById('empFichaBruto').textContent=empFichaMoney(bruto);
   document.getElementById('empFichaAdelantosTotal').textContent=empFichaMoney(advTotal);
-  document.getElementById('empFichaAdelantosResumen').textContent='-'+empFichaMoney(advAplicable);
+  document.getElementById('empFichaAdelantosResumen').textContent=empFichaMoney(advTotal);
   document.getElementById('empFichaDescuentosTotal').textContent=empFichaMoney(discTotal);
-  document.getElementById('empFichaDescuentosResumen').textContent='-'+empFichaMoney(discAplicable);
-  document.getElementById('empFichaNeto').textContent=empFichaMoney(neto);
   document.getElementById('empFichaProximoPago').textContent=calcularProximoPagoEmpleado(cfg);
 
+  // Pago manual: la tabla principal muestra solo adelantos pendientes; el resto va al historial.
   const ab=document.getElementById('empFichaAdelantosBody');
-  ab.innerHTML=empleadoFichaEstado.adelantos.length?empleadoFichaEstado.adelantos.map(x=>{const aplicado=Number(x.monto_aplicado||0),saldo=empAdelantoSaldo(x);const pendiente=String(x.estado).toUpperCase()==='PENDIENTE';return `<tr><td>${empFichaFechaAR(x.fecha)}</td><td><strong>${empFichaMoney(x.monto)}</strong><div class="ga-saldo">Recuperado: ${empFichaMoney(aplicado)} · Pendiente: ${empFichaMoney(saldo)}</div></td><td>${empFichaEsc(empAdelantoModalidadLabel(x))}${x.inicio_descuento?`<div class="ga-saldo">Desde ${empFichaFechaAR(x.inicio_descuento)}</div>`:''}</td><td>${empFichaEstadoBadge(x.estado)}</td><td>${empFichaHistorialAdelanto(x)}<div class="ga-saldo">${empFichaEsc(x.observacion||'')}</div></td><td>${pendiente?`<div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn secondary" onclick="editarPlanAdelantoEmpleado('${x.id}')">Editar plan</button><button class="btn secondary" onclick="anularAdelantoEmpleado('${x.id}')">Anular</button></div>`:'—'}</td></tr>`;}).join(''):'<tr><td colspan="6" class="emp-ficha-empty">Sin adelantos registrados</td></tr>';
+  ab.innerHTML=advPend.length?advPend.map(x=>`<tr><td>${empFichaFechaAR(x.fecha)}</td><td><strong>${empFichaMoney(empAdelantoSaldo(x))}</strong>${Number(x.monto_aplicado||0)>0?`<div class="ga-saldo">Original: ${empFichaMoney(x.monto)}</div>`:''}</td><td>${empFichaEstadoBadge(x.estado)}</td><td><div class="ga-saldo">${empFichaEsc(x.observacion||'—')}</div></td><td><button class="btn secondary" onclick="anularAdelantoEmpleado('${x.id}')">Anular</button></td></tr>`).join(''):'<tr><td colspan="5" class="emp-ficha-empty">Sin adelantos pendientes</td></tr>';
+  const advHist=empleadoFichaEstado.adelantos.filter(x=>String(x.estado).toUpperCase()!=='PENDIENTE');
+  const hc=document.getElementById('empFichaAdelantosHistorialCant');if(hc)hc.textContent=String(advHist.length);
+  const hbAdv=document.getElementById('empFichaAdelantosHistorialBody');
+  if(hbAdv)hbAdv.innerHTML=advHist.length?advHist.map(x=>`<tr><td>${empFichaFechaAR(x.fecha)}</td><td>${empFichaMoney(x.monto)}</td><td>${empFichaEstadoBadge(x.estado)}</td><td>${empFichaHistorialAdelanto(x)}</td></tr>`).join(''):'<tr><td colspan="4" class="emp-ficha-empty">Sin historial</td></tr>';
 
   const db=document.getElementById('empFichaDescuentosBody');
   db.innerHTML=empleadoFichaEstado.descuentos.length?empleadoFichaEstado.descuentos.map(x=>{const aplicado=Number(x.monto_aplicado||0),saldo=Math.max(0,Number(x.monto||0)-aplicado);return `<tr><td>${empFichaFechaAR(x.fecha)}</td><td>${empFichaEsc(x.concepto||'-')}</td><td><strong>${empFichaMoney(x.monto)}</strong>${aplicado>0&&saldo>0?`<div style="font-size:11px;color:var(--muted);margin-top:3px">Saldo: ${empFichaMoney(saldo)}</div>`:''}</td><td>${empFichaEstadoBadge(x.estado)}</td><td>${String(x.estado).toUpperCase()==='PENDIENTE'?`<button class="btn secondary" onclick="anularDescuentoEmpleado('${x.id}')">Anular</button>`:'—'}</td></tr>`;}).join(''):'<tr><td colspan="5" class="emp-ficha-empty">Sin descuentos registrados</td></tr>';
@@ -23258,8 +23173,8 @@ async function guardarAdelantoEmpleado(){
   if(!empleadoFichaActual)return;
   const monto=Number(document.getElementById('empFichaAdelantoMonto').value||0),fecha=document.getElementById('empFichaAdelantoFecha').value||empFichaHoy(),observacion=document.getElementById('empFichaAdelantoObs').value.trim()||null;
   if(!Number.isFinite(monto)||monto<=0||Math.abs(Math.round(monto*100)-monto*100)>0.00001){alert('Ingresá un monto válido con hasta 2 decimales');return;}
-  let plan;try{plan=empFichaLeerPlan();}catch(e){alert(e.message);return;}
-  const r=await sb.from('adelantos_empleados').insert({empleado_id:empleadoFichaActual.id,fecha,monto,observacion,estado:'PENDIENTE',...plan});
+  // Pago manual: el adelanto queda como referencia, sin plan de devolución automático.
+  const r=await sb.from('adelantos_empleados').insert({empleado_id:empleadoFichaActual.id,fecha,monto,observacion,estado:'PENDIENTE',modalidad_devolucion:'MANUAL'});
   if(r.error){console.error(r.error);alert('No se pudo registrar el adelanto');return;}
   document.getElementById('empFichaAdelantoMonto').value='';document.getElementById('empFichaAdelantoObs').value='';await cargarFichaEmpleado();
 }
@@ -23373,34 +23288,27 @@ async function cargarProximosPagosEmpleados(empleados,pagos){
     return;
   }
   const ids=activos.map(e=>e.id);
-  const [cfgRes,advRes,descRes]=await Promise.all([
+  const [cfgRes,advRes]=await Promise.all([
     sb.from('empleados_config_pago').select('*').in('empleado_id',ids).eq('activo',true),
-    sb.from('adelantos_empleados').select('empleado_id,fecha,monto,monto_aplicado,estado,modalidad_devolucion,cuotas_total,monto_por_cuota,inicio_descuento').in('empleado_id',ids).eq('estado','PENDIENTE'),
-    sb.from('descuentos_empleados').select('empleado_id,fecha,monto,monto_aplicado,estado').in('empleado_id',ids).eq('estado','PENDIENTE')
+    sb.from('adelantos_empleados').select('empleado_id,monto,monto_aplicado').in('empleado_id',ids).eq('estado','PENDIENTE')
   ]);
   if(cfgRes.error)throw cfgRes.error;
   if(advRes.error)throw advRes.error;
-  if(descRes.error)throw descRes.error;
   const cfgMap=new Map((cfgRes.data||[]).map(x=>[String(x.empleado_id),x]));
   const filas=activos.map(emp=>{
     const key=String(emp.id),cfg=cfgMap.get(key)||null;
     const proxima=empProxNextUnpaidDate(cfg,emp.id,pagos,new Date());
-    const proximaIso=proxima?empProxDateIso(proxima):null;
-    const pendienteHasta=(rows)=>rows.filter(r=>String(r.empleado_id)===key&&(!proximaIso||!r.fecha||r.fecha<=proximaIso)).reduce((sum,r)=>sum+Math.max(0,Number(r.monto||0)-Number(r.monto_aplicado||0)),0);
-    const advPend=(advRes.data||[]).filter(r=>String(r.empleado_id)===key);
-    const descPend=pendienteHasta(descRes.data||[]);
+    // Pago manual: adelantos solo como referencia, sin neto calculado.
+    const adelantos=(advRes.data||[]).filter(r=>String(r.empleado_id)===key).reduce((sum,r)=>sum+empAdelantoSaldo(r),0);
     const bruto=Math.max(0,empCalcularMontoPorPago(emp,cfg));
-    const adelantos=empPagoDistribuirSugerencias(advPend,proximaIso||empPagoIsoHoy(),bruto).reduce((s,a)=>s+a.importeSugerido,0);
-    const descuentos=Math.min(Math.max(0,bruto-adelantos),descPend);
-    const neto=Math.max(0,bruto-adelantos-descuentos);
-    return {emp,cfg,adelantos,descuentos,bruto,neto,proxima};
+    return {emp,cfg,adelantos,bruto,proxima};
   }).sort((a,b)=>{
     if(a.proxima&&b.proxima)return a.proxima-b.proxima;
     if(a.proxima)return -1;if(b.proxima)return 1;
     return String(a.emp.nombre||'').localeCompare(String(b.emp.nombre||''),'es');
   });
   const configurados=filas.filter(x=>x.proxima);
-  const totalEstimado=configurados.reduce((s,x)=>s+x.neto,0);
+  const totalEstimado=configurados.reduce((s,x)=>s+x.bruto,0);
   const proximaGlobal=configurados[0]?.proxima||null;
   const cant=document.getElementById('empProximosCantidad');
   if(cant)cant.textContent=`${configurados.length} de ${activos.length}`;
@@ -23408,17 +23316,15 @@ async function cargarProximosPagosEmpleados(empleados,pagos){
   if(total)total.textContent=empProxMoney(totalEstimado);
   const fecha=document.getElementById('empProximoFecha');
   if(fecha)fecha.textContent=proximaGlobal?proximaGlobal.toLocaleDateString('es-AR'):'Sin configurar';
-  body.innerHTML=filas.map(({emp,cfg,adelantos,descuentos,bruto,neto,proxima})=>{
+  body.innerHTML=filas.map(({emp,cfg,adelantos,bruto,proxima})=>{
     const fr=empProxFrecuenciaDetalle(cfg);
     return `<tr>
       <td><div class="emp-proximos-person"><strong>${empProxEsc(emp.nombre||'Sin nombre')}</strong><small>${empProxEsc(emp.cargo||'-')}</small></div></td>
       <td><div class="emp-proximos-freq"><strong>${empProxEsc(fr.titulo)}</strong><small>${empProxEsc(fr.detalle)}</small></div></td>
       <td><div class="emp-proximos-date"><strong>${proxima?proxima.toLocaleDateString('es-AR'):'—'}</strong></div></td>
       <td><div class="emp-liquidacion">
-        <div class="emp-liquidacion-item"><span>Bruto</span><strong>${empProxMoney(bruto)}</strong></div>
-        <div class="emp-liquidacion-item emp-liquidacion-neg"><span>Adelantos</span><strong>${adelantos?('- '+empProxMoney(adelantos)):empProxMoney(0)}</strong></div>
-        <div class="emp-liquidacion-item emp-liquidacion-neg"><span>Descuentos</span><strong>${descuentos?('- '+empProxMoney(descuentos)):empProxMoney(0)}</strong></div>
-        <div class="emp-liquidacion-item neto"><span>Neto estimado</span><strong>${empProxMoney(neto)}</strong></div>
+        <div class="emp-liquidacion-item"><span>Sueldo</span><strong>${empProxMoney(bruto)}</strong></div>
+        <div class="emp-liquidacion-item"><span>Adelantos pend.</span><strong>${empProxMoney(adelantos)}</strong></div>
       </div></td>
       <td>${empProxBadge(proxima,cfg)}</td>
       <td><div class="emp-proximos-actions"><button class="btn secondary" onclick="abrirFichaEmpleado('${emp.id}')"><span class="ui-icon sm" data-ui-icon="user"></span>Detalle</button><button class="btn secondary" onclick="abrirPagoEmpleado(${Number(emp.id)},'${proxima?empProxDateIso(proxima):''}')"><span class="ui-icon sm" data-ui-icon="wallet"></span>Pagar</button></div></td>
