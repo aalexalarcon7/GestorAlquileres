@@ -1,6 +1,6 @@
 /* Analisis financiero (2026-12-10)
  * - Balance Real: proyeccion anual (real vs estimado).        window.gaProyeccionAnual
- * - Libro Diario: evolucion patrimonial + graficos.            se monta solo en #viewLibroDiario
+ * - Evolucion Patrimonial: modulo propio (ruta 'evolucion-patrimonial'), mismo acceso privado que el Libro Diario.
  * Solo lectura. Los permisos los aplica la base (JEFE / RLS del Libro Diario).
  */
 (function () {
@@ -262,6 +262,7 @@
       <div class="ld-card-title"><div><h2>Histórico de efectivo</h2><div class="ld-muted">Cajas de efectivo con historial del Excel conciliado, continuado con el Libro Diario.</div></div><span class="af-pill af-pill-hist">Solo efectivo · no es el consolidado</span></div>
       <div class="af-hist-note" id="afHistNote">Cargando vínculos…</div>
       <div class="af-filters">
+        ${field('Caja', '<select id="afHistNeg"><option value="">Todas (Garupá + Jardín)</option><option value="GARUPA">Garupá</option><option value="JARDIN">Jardín</option></select>')}
         ${field('Agrupación', groupSelect('afHistGroup', 'MES'))}
         ${field('Rango', rangeSelect('afHistRange', 'all'))}
         ${field('Desde', `<input type="date" id="afHistFrom" value="${addDays(today(), -364)}">`, 'af-custom-hist')}
@@ -270,7 +271,10 @@
       <div id="afHistAlert" class="ld-alert" hidden></div>
       <div class="af-kpis" id="afHistKpis"></div>
       <div class="af-chart-box"><canvas id="afHistLine" role="img" aria-label="Saldo de efectivo: histórico del Excel y Libro Diario"></canvas></div>
-      <div class="ld-table-scroll"><table class="af-table"><thead><tr><th>Período</th><th>Origen</th><th class="right">Saldo inicial</th><th class="right">Ingresos</th><th class="right">Egresos</th><th class="right">Traspasos</th><th class="right">Saldo final</th></tr></thead><tbody id="afHistBody"></tbody></table></div>`;
+      <div class="ld-table-scroll"><table class="af-table"><thead><tr><th>Período</th><th>Origen</th><th class="right">Saldo inicial</th><th class="right">Ingresos</th><th class="right">Egresos</th><th class="right">Traspasos</th><th class="right">Saldo final</th></tr></thead><tbody id="afHistBody"></tbody></table></div>
+      <h3 class="af-h3">Partidas de conciliación del Excel</h3>
+      <p class="ld-muted">Tratamiento de filas puntuales con su evidencia. No modifican el Excel ni el Libro Diario.</p>
+      <div class="ld-table-scroll"><table class="af-table"><thead><tr><th>Fecha</th><th>Caja</th><th>Fila</th><th>Tratamiento</th><th class="right">Importe</th><th>En el cálculo</th><th>Evidencia</th></tr></thead><tbody id="afHistPart"></tbody></table></div>`;
   }
   function chartsMarkup() {
     return `
@@ -308,7 +312,7 @@
 
   async function loadAccounts() {
     const rows = await rpc('ld_saldos_por_cuenta', { p_fecha: today() });
-    ld.accounts = rows;
+    ld.accounts = rows; ld.accountsDate = today();
     ld.minDate = rows.reduce((m, a) => (!m || a.fecha_saldo_inicial < m) ? a.fecha_saldo_inicial : m, null);
     fillAccounts();
   }
@@ -325,7 +329,8 @@
       const [rows, week, now, prev] = await Promise.all([
         rpc('ld_evolucion_saldos', { p_desde: desde, p_hasta: hasta, p_agrupacion: g, ...args }),
         rpc('ld_evolucion_saldos', { p_desde: addDays(hasta, -6), p_hasta: hasta, p_agrupacion: 'TOTAL', ...args }),
-        rpc('ld_saldos_por_cuenta', { p_fecha: hasta }),
+        // Saldos a hoy ya cargados con las cuentas: se reutilizan (evita una consulta repetida).
+        hasta === ld.accountsDate && ld.accounts.length ? Promise.resolve(ld.accounts) : rpc('ld_saldos_por_cuenta', { p_fecha: hasta }),
         rpc('ld_saldos_por_cuenta', { p_fecha: addDays(hasta, -7) })
       ]);
       if (seq !== ld.evoSeq || !$('afEvoRoot')) return;
@@ -378,9 +383,14 @@
     const seq = ++ld.histSeq;
     showAlert('afHistAlert', '');
     try {
-      if (!ld.vinc) ld.vinc = await rpc('ld_historico_vinculos', {});
+      if (!ld.vinc) { const [v, p] = await Promise.all([rpc('ld_historico_vinculos', {}), rpc('ld_historico_partidas', {})]); ld.vinc = v; ld.part = p; }
       if (seq !== ld.histSeq || !$('afHistRoot')) return;
-      const vin = ld.vinc;
+      const neg = $('afHistNeg').value || null;
+      const vin = ld.vinc.filter(v => !neg || v.negocio === neg), part = (ld.part || []).filter(x => !neg || x.negocio === neg);
+      const TRAT = { TRANSFERENCIA_INTERNA: ['Transferencia interna', 'af-tag-ld'], EGRESO_PENDIENTE_CLASIFICACION: ['Egreso pendiente de clasificación', 'af-tag-curso'], PENDIENTE_CONCILIACION: ['Pendiente de conciliación', 'af-tag-warn'] };
+      $('afHistPart').innerHTML = part.map(x => `<tr><td>${fmtDay(x.fecha)}${x.fecha_aproximada ? '<small class="af-sub">fecha aprox.</small>' : ''}</td><td>${esc(x.cuenta)}</td><td>${esc(x.hoja)} · ${esc(x.fila)}</td>
+        <td><span class="af-tag ${(TRAT[x.tratamiento] || ['', ''])[1]}">${esc((TRAT[x.tratamiento] || [x.tratamiento])[0])}</span><small class="af-sub">${esc(x.detalle)}</small></td><td class="right">${money(x.importe)}</td>
+        <td>${x.en_calculo ? 'Sí' : 'No (pendiente)'}</td><td class="af-evid">${esc(x.evidencia)}</td></tr>`).join('') || '<tr><td colspan="7" class="ld-empty">Sin partidas para esta caja</td></tr>';
       if (!vin.length) {
         $('afHistNote').textContent = 'Todavía no hay cajas de efectivo con histórico conciliado vinculado.';
         $('afHistKpis').innerHTML = ''; $('afHistBody').innerHTML = ''; destroyPrefix('afHist'); return;
@@ -388,15 +398,16 @@
       const ini = vin.reduce((m, v) => (!m || v.fecha_desde > m) ? v.fecha_desde : m, null);
       const ape = vin.reduce((m, v) => (!m || v.fecha_apertura < m) ? v.fecha_apertura : m, null);
       const movs = vin.reduce((t, v) => t + Number(v.movimientos || 0), 0), aprox = vin.reduce((t, v) => t + Number(v.fechas_heredadas || 0), 0);
+      const pendCl = vin.reduce((t, v) => t + Number(v.egresos_pendientes || 0), 0), pendCo = vin.reduce((t, v) => t + Number(v.pendiente_conciliacion || 0), 0);
       $('afHistNote').innerHTML = `<strong>Incluye solo:</strong> ${vin.map(v => esc(v.cuenta)).join(', ')}. No incluye bancos ni otras cajas: <strong>no es el patrimonio consolidado</strong> (no hay datos bancarios anteriores al ${fmtDay(ape)}).
         Antes del ${fmtDay(ape)} el saldo se reconstruye hacia atrás desde la apertura con ${movs} movimientos del Excel conciliado${aprox ? ` (${aprox} con fecha heredada de la fila anterior: fecha aproximada)` : ''}. ${vin.map(v => esc(v.criterio)).join(' ')}
-        Garupá: pendiente de conciliación.`;
+${pendCl ? ` Egresos pendientes de clasificación: <strong>${money(pendCl)}</strong>.` : ''}${pendCo ? ` Pendiente de conciliación (fuera del cálculo): <strong>${money(pendCo)}</strong>.` : ''}`;
       const g = $('afHistGroup').value;
       const { desde, hasta } = resolveRange($('afHistRange').value, $('afHistFrom').value, $('afHistTo').value, ini);
       if (desde > hasta) { showAlert('afHistAlert', 'La fecha inicial no puede ser posterior a la final.'); return; }
-      const raw = await rpc('ld_evolucion_efectivo_historico', { p_desde: desde, p_hasta: hasta, p_agrupacion: g });
+      const raw = await rpc('ld_evolucion_efectivo_historico', { p_desde: desde, p_hasta: hasta, p_agrupacion: g, p_negocio: neg });
       if (seq !== ld.histSeq || !$('afHistRoot')) return;
-      const rows = raw.map(r => ({ ini: r.periodo_inicio, fin: r.periodo_fin, o: r.origen, si: num(r.saldo_inicial), sf: num(r.saldo_final), ing: Number(r.ingresos), egr: Number(r.egresos), tr: Number(r.traspasos), ap: Number(r.fechas_aproximadas) }));
+      const rows = raw.map(r => ({ ini: r.periodo_inicio, fin: r.periodo_fin, o: r.origen, si: num(r.saldo_inicial), sf: num(r.saldo_final), ing: Number(r.ingresos), egr: Number(r.egresos), pend: Number(r.pendiente_clasificacion || 0), tr: Number(r.traspasos), ap: Number(r.fechas_aproximadas) }));
       const withData = rows.filter(r => r.sf !== null), first = withData[0], last = withData[withData.length - 1];
       const startVal = first ? (first.si !== null ? first.si : first.sf - first.ing + first.egr - first.tr) : null;
       const varR = last && startVal !== null ? last.sf - startVal : null;
@@ -414,7 +425,7 @@
       $('afHistBody').innerHTML = rows.slice().reverse().map(r => r.sf === null
         ? `<tr class="af-row-empty"><td>${esc(periodLabel(r.ini, r.fin, g))}</td><td colspan="6">Sin datos: anterior al inicio del histórico</td></tr>`
         : `<tr><td>${esc(periodLabel(r.ini, r.fin, g))}<small class="af-sub">${fmtDay(r.ini)} – ${fmtDay(r.fin)}${r.ap ? ` · ${r.ap} con fecha aprox.` : ''}</small></td><td>${tag(r.o)}</td>
-          <td class="right">${r.si === null ? '—' : money(r.si)}</td><td class="right">${money(r.ing)}</td><td class="right">${money(r.egr)}</td><td class="right">${r.tr ? signedMoney(r.tr) : money(0)}</td><td class="right"><strong>${money(r.sf)}</strong></td></tr>`).join('') || '<tr><td colspan="7" class="ld-empty">Sin períodos</td></tr>';
+          <td class="right">${r.si === null ? '—' : money(r.si)}</td><td class="right">${money(r.ing)}</td><td class="right">${money(r.egr)}${r.pend ? `<small class="af-sub">incluye ${money(r.pend)} pend. de clasificación</small>` : ''}</td><td class="right">${r.tr ? signedMoney(r.tr) : money(0)}</td><td class="right"><strong>${money(r.sf)}</strong></td></tr>`).join('') || '<tr><td colspan="7" class="ld-empty">Sin períodos</td></tr>';
     } catch (e) {
       if (seq !== ld.histSeq) return;
       console.error('[Histórico de efectivo]', e);
@@ -514,40 +525,114 @@
     }
   }
 
-  let refreshTimer = null;
-  const scheduleRefresh = () => { clearTimeout(refreshTimer); refreshTimer = setTimeout(async () => { try { await loadAccounts(); } catch (_) {} refreshEvo(); refreshHist(); refreshCharts(); }, 700); };
+  // =====================================================================
+  // MODULO "EVOLUCION PATRIMONIAL": ruta propia, mismo permiso privado que el Libro Diario.
+  // Las consultas se hacen solo al entrar y solo para la pestaña visible.
+  // =====================================================================
+  const ROUTE = 'evolucion-patrimonial';
+  const TABS = [['consolidado', 'Patrimonio consolidado', 'afEvo'], ['efectivo', 'Histórico de efectivo', 'afHist'], ['flujos', 'Ingresos y egresos', 'afCh']];
+  const ep = { view: null, nav: null, tab: 'consolidado', fresh: {}, accounts: false };
+  const hasAccess = () => typeof window.gaLibroDiarioAccess === 'function' && window.gaLibroDiarioAccess() === true;
 
-  function mountLD() {
-    const view = $('viewLibroDiario');
-    if (!view) return;
-    const anchor = view.querySelector('.ld6-consolidated');
-    if (!anchor || $('afEvoRoot')) return;
-    const evo = document.createElement('section'); evo.id = 'afEvoRoot'; evo.className = 'ld-card af-card'; evo.innerHTML = evoMarkup();
-    const hist = document.createElement('section'); hist.id = 'afHistRoot'; hist.className = 'ld-card af-card af-hist'; hist.innerHTML = histMarkup();
-    const ch = document.createElement('section'); ch.id = 'afChartsRoot'; ch.className = 'ld-card af-card'; ch.innerHTML = chartsMarkup();
-    anchor.after(evo); evo.after(hist); hist.after(ch);
-    toggleCustom('afHistRange', 'af-custom-hist');
-    ['afHistGroup', 'afHistFrom', 'afHistTo'].forEach(id => $(id).addEventListener('change', refreshHist));
-    $('afHistRange').addEventListener('change', () => { toggleCustom('afHistRange', 'af-custom-hist'); refreshHist(); });
-    toggleCustom('afEvoRange', 'af-custom'); toggleCustom('afChRange', 'af-custom-ch');
+  function viewMarkup() {
+    return `
+      <div class="ep-head"><div><p class="ep-eyebrow">Privado · mismo acceso que el Libro Diario</p><h1>Evolución Patrimonial</h1>
+        <p class="ld-muted">Saldos, comparaciones e históricos. Las cuentas y los movimientos se administran en el Libro Diario.</p></div>
+        <button type="button" class="ld-btn" id="epReload">Actualizar datos</button></div>
+      <div class="ep-tabs" role="tablist" aria-label="Secciones">${TABS.map(([k, l]) => `<button type="button" role="tab" class="ep-tab" id="epTab-${k}" data-tab="${k}" aria-controls="epPanel-${k}" aria-selected="false" tabindex="-1">${l}</button>`).join('')}</div>
+      <section id="afEvoRoot" class="ld-card af-card ep-panel" data-panel="consolidado" role="tabpanel" aria-labelledby="epTab-consolidado" hidden>${evoMarkup()}</section>
+      <section id="afHistRoot" class="ld-card af-card af-hist ep-panel" data-panel="efectivo" role="tabpanel" aria-labelledby="epTab-efectivo" hidden>${histMarkup()}</section>
+      <section id="afChartsRoot" class="ld-card af-card ep-panel" data-panel="flujos" role="tabpanel" aria-labelledby="epTab-flujos" hidden>${chartsMarkup()}</section>`;
+  }
+  function bindControls() {
+    toggleCustom('afEvoRange', 'af-custom'); toggleCustom('afHistRange', 'af-custom-hist'); toggleCustom('afChRange', 'af-custom-ch');
     ['afEvoGroup', 'afEvoFrom', 'afEvoTo', 'afEvoCta'].forEach(id => $(id).addEventListener('change', refreshEvo));
     $('afEvoRange').addEventListener('change', () => { toggleCustom('afEvoRange', 'af-custom'); refreshEvo(); });
     ['afEvoNeg', 'afEvoMon'].forEach(id => $(id).addEventListener('change', () => { fillAccounts(); refreshEvo(); }));
     $('afCmpBtn').addEventListener('click', compareDates);
+    ['afHistNeg', 'afHistGroup', 'afHistFrom', 'afHistTo'].forEach(id => $(id).addEventListener('change', refreshHist));
+    $('afHistRange').addEventListener('change', () => { toggleCustom('afHistRange', 'af-custom-hist'); refreshHist(); });
     // Agrupación sugerida por fuente: el Gestor tiene historia larga (mensual); el Libro Diario es reciente (semanal).
     $('afChSrc').addEventListener('change', () => { $('afChGroup').value = $('afChSrc').value === 'GESTOR' ? 'MES' : 'SEMANA'; refreshCharts(); });
     ['afChGroup', 'afChFrom', 'afChTo', 'afChNeg', 'afChMon'].forEach(id => $(id).addEventListener('change', refreshCharts));
     $('afChRange').addEventListener('change', () => { toggleCustom('afChRange', 'af-custom-ch'); refreshCharts(); });
-    const total = $('ld6Total');
-    if (total) new MutationObserver(scheduleRefresh).observe(total, { childList: true });
-    loadAccounts().catch(e => showAlert('afEvoAlert', 'No se pudieron cargar las cuentas: ' + (e?.message || e))).finally(() => { refreshEvo(); refreshHist(); refreshCharts(); });
+    const tabs = [...ep.view.querySelectorAll('.ep-tab')];
+    tabs.forEach((b, i) => {
+      b.addEventListener('click', () => showTab(b.dataset.tab));
+      b.addEventListener('keydown', e => { const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (!d) return; e.preventDefault(); const n = tabs[(i + d + tabs.length) % tabs.length]; n.focus(); showTab(n.dataset.tab); });
+    });
+    $('epReload').addEventListener('click', () => { invalidate(); loadTab(ep.tab); });
   }
-  function attach() {
-    const view = $('viewLibroDiario');
-    if (!view) return false;
-    new MutationObserver(() => { if (!$('afEvoRoot')) { destroyPrefix('afEvo'); destroyPrefix('afHist'); destroyPrefix('afCh'); ld.vinc = null; } mountLD(); }).observe(view, { childList: true });
-    mountLD();
-    return true;
+  function invalidate() { ep.fresh = {}; ep.accounts = false; ld.vinc = null; ld.part = null; }
+  async function loadTab(tab) {
+    if (ep.fresh[tab]) return;
+    ep.fresh[tab] = true;
+    if (tab === 'efectivo') return refreshHist();
+    if (!ep.accounts) {
+      ep.accounts = true;
+      try { await loadAccounts(); } catch (e) { ep.accounts = false; showAlert(tab === 'consolidado' ? 'afEvoAlert' : 'afChAlert', 'No se pudieron cargar las cuentas: ' + (e?.message || e)); }
+    }
+    return tab === 'consolidado' ? refreshEvo() : refreshCharts();
   }
-  if (!attach()) document.addEventListener('DOMContentLoaded', attach, { once: true });
+  function showTab(tab) {
+    ep.tab = tab;
+    ep.view.querySelectorAll('.ep-tab').forEach(b => { const on = b.dataset.tab === tab; b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; });
+    ep.view.querySelectorAll('.ep-panel').forEach(p => { p.hidden = p.dataset.panel !== tab; });
+    // Chart.js no dimensiona bien en paneles ocultos: se redimensionan al mostrarlos.
+    const prefix = (TABS.find(t => t[0] === tab) || [])[2];
+    for (const [k, c] of registry) if (prefix && k.startsWith(prefix)) { try { c.resize(); } catch (_) {} }
+    try { sessionStorage.setItem('ga-ep-tab', tab); } catch (_) {}
+    loadTab(tab);
+  }
+  function teardown() {
+    destroyPrefix('afEvo'); destroyPrefix('afHist'); destroyPrefix('afCh');
+    invalidate(); ld.accounts = []; ld.minDate = null;
+    if (ep.view) { ep.view.style.display = 'none'; ep.view.replaceChildren(); }
+  }
+  function enter() {
+    if (!ep.view.querySelector('#afEvoRoot')) { ep.view.innerHTML = viewMarkup(); bindControls(); }
+    let tab = ep.tab; try { tab = sessionStorage.getItem('ga-ep-tab') || tab; } catch (_) {}
+    showTab(TABS.some(t => t[0] === tab) ? tab : 'consolidado');
+  }
+  function updateNav() {
+    if (!ep.nav) return;
+    const ok = hasAccess();
+    ep.nav.hidden = !ok; ep.nav.style.display = ok ? '' : 'none'; ep.nav.tabIndex = ok ? 0 : -1;
+    if (!ok) { teardown(); if (typeof route !== 'undefined' && route === ROUTE && typeof getDefaultRouteForRole === 'function') window.setRoute(getDefaultRouteForRole()); }
+  }
+  function install() {
+    const app = $('app');
+    if (!app || typeof window.setRoute !== 'function' || ep.view) return;
+    ep.view = document.createElement('section'); ep.view.id = 'viewEvolucionPatrimonial'; ep.view.style.display = 'none';
+    app.append(ep.view);
+    ep.nav = document.createElement('button');
+    ep.nav.type = 'button'; ep.nav.className = 'sb-item'; ep.nav.dataset.route = ROUTE; ep.nav.title = 'Evolución Patrimonial · Privado';
+    ep.nav.setAttribute('aria-label', 'Evolución Patrimonial'); ep.nav.hidden = true; ep.nav.style.display = 'none';
+    ep.nav.innerHTML = '<span class="sb-item-icon" style="font-size:18px">↗</span><span class="sb-item-label">Evolución Patrimonial</span>';
+    ep.nav.addEventListener('click', () => window.setRoute(ROUTE));
+    const ldNav = document.querySelector('.sb-item[data-route="libro-diario"]');
+    if (ldNav) ldNav.insertAdjacentElement('afterend', ep.nav); else document.querySelector('.sb-nav')?.append(ep.nav);
+    const prevSetRoute = window.setRoute;
+    window.setRoute = function (next) {
+      if (next !== ROUTE) {
+        ep.view.style.display = 'none';
+        // Al volver de otra sección los datos pueden haber cambiado (p. ej. movimientos del Libro Diario).
+        if (next === 'libro-diario') invalidate();
+        return prevSetRoute.call(this, next);
+      }
+      if (!hasAccess()) { console.warn('[Evolución Patrimonial] Acceso denegado.'); return prevSetRoute.call(this, typeof getDefaultRouteForRole === 'function' ? getDefaultRouteForRole() : 'inicio'); }
+      try { route = ROUTE; } catch (_) {}
+      document.querySelectorAll('#app > section[id^="view"]').forEach(el => { el.style.display = 'none'; });
+      ep.view.style.display = 'block';
+      document.querySelectorAll('.sb-item,.mobile-nav-item').forEach(el => el.classList.toggle('active', el.dataset.route === ROUTE));
+      if (typeof saveCurrentRoute === 'function') saveCurrentRoute(ROUTE);
+      if (typeof updateTopSearchUI === 'function') updateTopSearchUI();
+      if (typeof closeSidebarIfMobile === 'function') closeSidebarIfMobile();
+      enter();
+    };
+    window.addEventListener('ga:ld-access', updateNav);
+    updateNav();
+  }
+  install();
+  if (!ep.view) document.addEventListener('DOMContentLoaded', install, { once: true });
 })();

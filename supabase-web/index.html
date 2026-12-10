@@ -6457,7 +6457,7 @@ td:last-child{
   <link rel="stylesheet" href="./libro-diario-negocios.css?v=20261126-6">
   <link rel="stylesheet" href="./libro-diario-historico.css?v=20261117-3">
   <link rel="stylesheet" href="./libro-diario-conciliacion.css?v=20261125-4">
-  <link rel="stylesheet" href="./analisis-financiero.css?v=20261210-3">
+  <link rel="stylesheet" href="./analisis-financiero.css?v=20261210-4">
 <style id="gaConsultaIntegratedStyles">
 .ga-consulta-native{display:none!important}#gaConsultaMount[hidden]{display:none!important}
 body.role-consulta-financiera #app,body.role-consulta-financiera #loginCard,body.role-consulta-financiera #appSidebar .sb-nav>:not(.ga-consulta-native),body.role-consulta-financiera .mobile-bottom-nav>:not(.ga-consulta-native),body.role-consulta-financiera #topHeader .search,body.role-consulta-financiera #topHeader .top-actions>:not(.ga-consulta-native){display:none!important}
@@ -8114,7 +8114,7 @@ body.role-consulta-financiera #gaConsultaMount .ga-consulta-layout{padding-top:0
       let saved = null;
       try { saved = sessionStorage.getItem(key); } catch (_) {}
       try { saved = saved || localStorage.getItem(key) || localStorage.getItem(ROUTE_STORAGE_KEY); } catch (_) {}
-      const allowed = new Set(['inicio','activos','documentos','recibos','informes','balance','balance-real','impuestos','empleados','libro-diario']);
+      const allowed = new Set(['inicio','activos','documentos','recibos','informes','balance','balance-real','impuestos','empleados','libro-diario','evolucion-patrimonial']);
       return allowed.has(saved) && canAccessRouteByRole(saved) ? saved : fallback;
     }
 
@@ -8128,14 +8128,15 @@ body.role-consulta-financiera #gaConsultaMount .ga-consulta-layout{padding-top:0
       const uid = user?.id;
       const previous = route;
       let target = loadCurrentRoute();
-      if (target === 'libro-diario') {
+      const privateRoute = target === 'libro-diario' || target === 'evolucion-patrimonial';
+      if (privateRoute) {
         const allowed = typeof window.gaLibroDiarioCanRestore === 'function' && await window.gaLibroDiarioCanRestore();
         if (user?.id !== uid || route !== previous || authRecoveryMode) return;
         if (!allowed) target = getDefaultRouteForRole();
       }
       if (uid && user?.id === uid && !authRecoveryMode) {
         setRoute(target);
-        if (target !== 'libro-diario' && typeof window.gaLibroDiarioCanRestore === 'function') void window.gaLibroDiarioCanRestore();
+        if (!privateRoute && typeof window.gaLibroDiarioCanRestore === 'function') void window.gaLibroDiarioCanRestore();
       }
     }
 
@@ -23781,10 +23782,10 @@ async function cargarProximosPagosEmpleados(empleados,pagos){
   }
 </style>
 
-  <script src="./libro-diario.js?v=20261202-accounts-v1"></script>
+  <script src="./libro-diario.js?v=20261210-ep1"></script>
   <script src="./libro-diario-historico.js?v=20261117-3"></script>
   <script src="./libro-diario-conciliacion.js?v=20261125-4"></script>
-  <script src="./analisis-financiero.js?v=20261210-3"></script>
+  <script src="./analisis-financiero.js?v=20261210-4"></script>
 <!-- GA_UI_UNIFICADA_V1 -->
 <link rel="stylesheet" href="./gestor-ui-unificada.css?v=1">
 <script src="./gestor-ui-unificada.js?v=1"></script>

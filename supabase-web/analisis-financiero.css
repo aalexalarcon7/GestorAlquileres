@@ -67,3 +67,45 @@
 .af-tag-excel{color:#0b6b52;background:#e6f7f2;border-color:#9fd9c9;border-style:dashed}
 .af-tag-ld{color:#1e3a5f;background:#eef4fb;border-color:#d6e4f3}
 @media(max-width:760px){.af-proy-compare{grid-template-columns:1fr}}
+
+/* ===== Modulo Evolucion Patrimonial (estilos base del Libro Diario, mismo diseno) ===== */
+#viewEvolucionPatrimonial{--ld-ink:#18263d;--ld-muted:#607089;--ld-edge:#e1e7ef;--ld-panel:#fff;--ld-blue:#17243a;--ld-teal:#0e8793;color:var(--ld-ink);padding:1px 0 35px}
+#viewEvolucionPatrimonial table{width:100%;border-collapse:collapse;min-width:810px;font-size:12px}
+#viewEvolucionPatrimonial table thead th{color:#667891;background:#f3f6fa;font-size:10px;letter-spacing:.4px;text-transform:uppercase;font-weight:850;text-align:left;padding:11px}
+#viewEvolucionPatrimonial table td{border-bottom:1px solid #e8edf3;padding:11px;color:#283750;vertical-align:middle}
+#viewEvolucionPatrimonial table tr:hover td{background:#f9fbfd}
+#viewEvolucionPatrimonial .ld-muted{font-size:12px;color:var(--ld-muted);line-height:1.5}
+#viewEvolucionPatrimonial .ld-btn{appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:10px 15px;min-height:40px;border-radius:11px;border:1px solid #d7e0eb;background:#fff;color:#192a45;font:inherit;font-size:12px;font-weight:800;cursor:pointer;transition:background .15s,transform .15s}
+#viewEvolucionPatrimonial .ld-btn:hover{background:#f2f7fb;transform:translateY(-1px)}
+#viewEvolucionPatrimonial .ld-btn:disabled{opacity:.48;cursor:not-allowed;transform:none}
+#viewEvolucionPatrimonial .ld-btn.ld-primary{background:#17243a;color:#fff;border-color:#17243a}
+#viewEvolucionPatrimonial .ld-btn.ld-primary:hover{background:#2b4666}
+#viewEvolucionPatrimonial .ld-field{display:flex;flex-direction:column;gap:5px;min-width:130px;flex:1 1 140px}
+#viewEvolucionPatrimonial .ld-field label{font-size:10px;text-transform:uppercase;letter-spacing:.6px;color:#64748b;font-weight:800}
+#viewEvolucionPatrimonial input,#viewEvolucionPatrimonial select{width:100%;padding:10px 11px;border:1px solid #d9e1eb;border-radius:10px;background:#fff;color:#18273e;min-height:40px;font-family:inherit;font-size:12px;box-shadow:none;outline:none}
+#viewEvolucionPatrimonial input:focus,#viewEvolucionPatrimonial select:focus{border-color:#438fbe;box-shadow:0 0 0 3px #438fbe20}
+#viewEvolucionPatrimonial .ld-card{background:#fff;border:1px solid var(--ld-edge);border-radius:15px;padding:19px 20px;min-width:0}
+#viewEvolucionPatrimonial .ld-card h2{font-size:16px;margin:0 0 5px;color:#19283d;letter-spacing:-.3px}
+#viewEvolucionPatrimonial .ld-card-title{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px}
+#viewEvolucionPatrimonial .ld-empty{font-size:12px;color:#75869d;text-align:center;padding:27px 8px}
+#viewEvolucionPatrimonial .ld-alert{border-radius:10px;background:#fff7e6;border:1px solid #efd29d;color:#795214;font-size:12px;padding:10px 12px;margin-bottom:16px}
+#viewEvolucionPatrimonial .ld-table-scroll{width:100%;overflow-x:auto}
+#viewEvolucionPatrimonial .ld-field.ld-full{grid-column:1/-1}
+@media(max-width:680px){#viewEvolucionPatrimonial .ld-card{padding:14px}#viewEvolucionPatrimonial .ld-field.ld-full{grid-column:1}}
+#viewEvolucionPatrimonial .ld-account-manager-actions .ld-btn{min-height:34px;padding:7px 10px;font-size:10px}
+@media(max-width:760px){#viewEvolucionPatrimonial .ld-account-manager-actions .ld-btn{flex:1}}
+#viewEvolucionPatrimonial{max-width:1480px}
+#viewEvolucionPatrimonial .ep-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin:6px 0 16px}
+#viewEvolucionPatrimonial .ep-head h1{margin:2px 0 4px;font-size:26px;font-weight:700;color:var(--ld-ink);letter-spacing:-.2px}
+#viewEvolucionPatrimonial .ep-eyebrow{margin:0;font-size:11px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:#0e8793}
+#viewEvolucionPatrimonial .ep-tabs{display:flex;gap:4px;padding:4px;background:#eef2f7;border:1px solid var(--ld-edge);border-radius:13px;width:max-content;max-width:100%;overflow-x:auto;margin-bottom:4px}
+#viewEvolucionPatrimonial .ep-tab{appearance:none;border:0;background:transparent;color:#4a5b75;font:inherit;font-size:13px;font-weight:600;padding:9px 16px;border-radius:10px;cursor:pointer;white-space:nowrap}
+#viewEvolucionPatrimonial .ep-tab:hover{color:#17243a;background:#f7f9fc}
+#viewEvolucionPatrimonial .ep-tab[aria-selected="true"]{background:#fff;color:#17243a;box-shadow:0 1px 2px rgba(15,23,42,.08),0 0 0 1px #dfe6ef}
+#viewEvolucionPatrimonial .ep-tab:focus-visible{outline:2px solid #438fbe;outline-offset:1px}
+#viewEvolucionPatrimonial .ep-panel[hidden]{display:none}
+#viewEvolucionPatrimonial .af-card{margin-top:14px}
+@media(max-width:760px){#viewEvolucionPatrimonial .ep-head h1{font-size:22px}#viewEvolucionPatrimonial .ep-tabs{width:100%}#viewEvolucionPatrimonial .ep-tab{flex:1 0 auto;padding:9px 12px}}
+#viewEvolucionPatrimonial .af-h3{margin:22px 0 2px;font-size:14px;color:#19283d}
+#viewEvolucionPatrimonial .af-evid{font-size:11.5px;color:#475569;min-width:260px;max-width:420px;line-height:1.4}
+.af-tag-warn{color:#8a2c0d;background:#fff1eb;border-color:#f5c9b5}

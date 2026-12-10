@@ -28,7 +28,9 @@
   // `user` en la app es una variable lexical global, no necesariamente window.user.
   function currentUserId(){try{return typeof user!=='undefined'&&user?.id||null;}catch(_){return null;}}
   function access(){return !!(data.granted&&data.uid&&currentUserId()===data.uid&&typeof isJefe==='function'&&isJefe());}
-  function updateNav(){nav.hidden=!access();nav.style.display=access()?'':'none';nav.tabIndex=access()?0:-1;}
+  function updateNav(){nav.hidden=!access();nav.style.display=access()?'':'none';nav.tabIndex=access()?0:-1;window.dispatchEvent(new Event('ga:ld-access'));}
+  // Evolucion Patrimonial reutiliza este mismo permiso privado.
+  window.gaLibroDiarioAccess=()=>access();
   window.applyRoleUI=function(...args){const result=oldApplyRoleUI.apply(this,args);updateNav();return result;};
   window.setRoute=function(next){
     if(next!=='libro-diario'){
